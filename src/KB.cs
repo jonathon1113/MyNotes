@@ -61,13 +61,13 @@ namespace MyNotes
         private static extern bool AttachConsole(int dwProcessId);
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern bool AllocConsole();
+        [DllImport("kernel32.dll")]
+        private static extern uint GetConsoleOutputCP();
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         private static extern int MessageBoxW(IntPtr hWnd, string text, string caption, uint type);
 
         private static int Main(string[] args)
         {
-            try { Console.OutputEncoding = new UTF8Encoding(false); } catch { }
-
             ExeDir = ResolveExeDir();
             NotesDir = Path.Combine(ExeDir, "notes");
             ImageDir = Path.Combine(ExeDir, "image");
@@ -1701,16 +1701,32 @@ namespace MyNotes
 
             try
             {
-                StreamWriter so = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false));
+                // 中文 Windows 的 cmd 默认代码页通常是 936。
+                // 这里必须跟随当前控制台代码页，不能强制 UTF-8，否则会显示乱码。
+                Encoding enc = GetConsoleEncoding();
+                try { Console.OutputEncoding = enc; } catch { }
+                StreamWriter so = new StreamWriter(Console.OpenStandardOutput(), enc);
                 so.AutoFlush = true;
                 Console.SetOut(so);
-                StreamWriter se = new StreamWriter(Console.OpenStandardError(), new UTF8Encoding(false));
+                StreamWriter se = new StreamWriter(Console.OpenStandardError(), enc);
                 se.AutoFlush = true;
                 Console.SetError(se);
                 ConsoleReady = true;
                 try { Console.Title = "本地知识库"; } catch { }
             }
             catch { ConsoleReady = false; }
+        }
+
+        private static Encoding GetConsoleEncoding()
+        {
+            try
+            {
+                uint cp = GetConsoleOutputCP();
+                if (cp != 0) return Encoding.GetEncoding((int)cp);
+            }
+            catch { }
+            try { return Console.OutputEncoding; } catch { }
+            return new UTF8Encoding(false);
         }
 
         /* 没有控制台时用弹窗报错，避免双击后“什么都没发生” */
