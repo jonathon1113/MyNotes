@@ -139,7 +139,15 @@ const KB = {
             cache: 'no-store',
             headers: this.headers()
         }, 15000);
-        if (!res.ok) throw new Error('HTTP ' + res.status);
+        if (!res.ok) {
+            // 把服务端的错误说明带出来，界面才能显示「未被允许访问」这类具体原因
+            var msg = 'HTTP ' + res.status;
+            try {
+                var j = await res.json();
+                if (j && j.error) msg = j.error;
+            } catch (e) { }
+            throw new Error(msg);
+        }
         return res.json();
     },
 

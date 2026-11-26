@@ -26,6 +26,7 @@ namespace MyNotes
         public string NotesOverride = "";   // 可选：指向别处的笔记目录
         public bool Log = true;             // 是否写日志
         public bool Hide = false;           // 无控制台窗口运行
+        public string Allow = "";           // 局域网访问白名单（IP 或 CIDR，逗号分隔）
     }
 
     internal sealed class NoteMeta
@@ -44,6 +45,7 @@ namespace MyNotes
         private static readonly AppConfig Cfg = new AppConfig();
         private static string ExeDir = ".";
         private static string NotesDir = "notes";
+        private static string ImageDir = "image";
         private static readonly Dictionary<string, byte[]> Assets =
             new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
         private static readonly Dictionary<string, string> AssetETag =
@@ -65,6 +67,7 @@ namespace MyNotes
 
             ExeDir = ResolveExeDir();
             NotesDir = Path.Combine(ExeDir, "notes");
+            ImageDir = Path.Combine(ExeDir, "image");
 
             if (HasFlag(args, "-h") || HasFlag(args, "--help")) { ShowHelp(); return 0; }
 
@@ -80,6 +83,7 @@ namespace MyNotes
                 ApplyNotesDir();
                 LoadAssets();
                 EnsureDataDir();
+                MigrateImagesFromNotes();
                 InitLog();
                 return RunServer();
             }
@@ -196,6 +200,7 @@ namespace MyNotes
             Console.WriteLine("    --readonly        局域网只读，本机可写");
             Console.WriteLine("    --readonly-all    全部只读");
             Console.WriteLine("    --token=xxx       写接口令牌");
+            Console.WriteLine("    --allow=ip[,ip/24] 局域网白名单（本机始终可访问）");
             Console.WriteLine("    --notes path      指定笔记目录（默认 exe 同级 notes）");
             Console.WriteLine("    --log / --no-log  是否写日志（默认写，日志在 log 目录）");
             Console.WriteLine("    --hide            隐藏控制台窗口，后台运行（也可用 config 里 hide=true）");
@@ -269,6 +274,16 @@ namespace MyNotes
                     if (i + 1 < args.Length) { i++; Cfg.Token = args[i]; }
                     continue;
                 }
+                if (a.StartsWith("--allow=", StringComparison.OrdinalIgnoreCase))
+                {
+                    Cfg.Allow = a.Substring(8);
+                    continue;
+                }
+                if (a.Equals("--allow", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (i + 1 < args.Length) { i++; Cfg.Allow = args[i]; }
+                    continue;
+                }
                 if (a.StartsWith("--notes=", StringComparison.OrdinalIgnoreCase))
                 {
                     Cfg.NotesOverride = a.Substring(8);
@@ -340,6 +355,7 @@ namespace MyNotes
                 else if (key == "notes") { Cfg.NotesOverride = val; }
                 else if (key == "log") { Cfg.Log = ParseBool(val); }
                 else if (key == "hide") { Cfg.Hide = ParseBool(val); }
+                else if (key == "allow") { Cfg.Allow = val; }
             }
         }
 
@@ -403,6 +419,11 @@ namespace MyNotes
             sb.AppendLine("# 是否隐藏控制台窗口（后台运行）：true / false");
             sb.AppendLine("# 隐藏后通过网页右上角的「重启 / 停止」按钮操作");
             sb.AppendLine("hide=false");
+            sb.AppendLine();
+            sb.AppendLine("# 局域网访问白名单（只在 bind=lan 时生效；留空表示不限）");
+            sb.AppendLine("# 支持单个 IP 或 CIDR 网段，逗号分隔。本机 127.0.0.1 始终可访问。");
+            sb.AppendLine("# 例：allow=192.168.1.10,192.168.1.0/24");
+            sb.AppendLine("allow=");
             return sb.ToString();
         }
 
@@ -410,29 +431,40 @@ namespace MyNotes
 
         private static void EnsureDataDir()
         {
-            if (Directory.Exists(NotesDir)) return;
-            Directory.CreateDirectory(NotesDir);
+            bool firstRun = !Directory.Exists(NotesDir);
 
-            // 内置示例笔记（打包时放在 samples/ 下）首次运行释放到 notes/
+            if (firstRun) Directory.CreateDirectory(NotesDir);
+            if (!Directory.Exists(ImageDir)) Directory.CreateDirectory(ImageDir);
+
+            // 内置示例（打包时放在 samples/ 下）首次运行释放：
+            //   .md   -> notes\
+            //   图片  -> image\
             int wrote = 0;
-            foreach (KeyValuePair<string, byte[]> kv in Assets)
+            if (firstRun)
             {
-                if (!kv.Key.StartsWith("samples/", StringComparison.OrdinalIgnoreCase)) continue;
-                string name = kv.Key.Substring(8);
-                if (name.Length == 0 || name.IndexOf('/') >= 0) continue;
-                string dest = Path.Combine(NotesDir, name);
-                if (File.Exists(dest)) continue;
-                try
+                foreach (KeyValuePair<string, byte[]> kv in Assets)
                 {
-                    File.WriteAllBytes(dest, kv.Value);
-                    wrote++;
+                    if (!kv.Key.StartsWith("samples/", StringComparison.OrdinalIgnoreCase)) continue;
+                    string name = kv.Key.Substring(8);
+                    if (name.Length == 0 || name.IndexOf('/') >= 0) continue;
+
+                    bool isMd = name.EndsWith(".md", StringComparison.OrdinalIgnoreCase);
+                    string destDir = isMd ? NotesDir : ImageDir;
+                    string dest = Path.Combine(destDir, name);
+                    if (File.Exists(dest)) continue;
+                    try
+                    {
+                        File.WriteAllBytes(dest, kv.Value);
+                        if (isMd) wrote++;
+                    }
+                    catch { }
                 }
-                catch { }
             }
 
             // 兜底：万一没嵌入示例，至少给一篇能打开的最小笔记
             if (wrote == 0)
             {
+                if (!firstRun) return;
                 StringBuilder sb = new StringBuilder();
                 sb.AppendLine("---");
                 sb.AppendLine("id: welcome");
@@ -897,6 +929,18 @@ namespace MyNotes
         private static int Route(NetworkStream ns, string method, string path, string query,
                                  Dictionary<string, string> headers, byte[] body, bool isLocal, IPEndPoint ep)
         {
+            // 局域网白名单：只拦截数据接口，静态页面仍然放行，
+            // 这样未授权来源能看到页面并读到明确的拒绝原因，而不是一片空白。
+            bool dataPath = path.StartsWith("/api/", StringComparison.OrdinalIgnoreCase)
+                         || path.StartsWith("/notes/", StringComparison.OrdinalIgnoreCase)
+                         || path.StartsWith("/image/", StringComparison.OrdinalIgnoreCase);
+            if (dataPath && !isLocal && !IsAddressAllowed(ep))
+            {
+                string ip = ep == null ? "?" : ep.Address.ToString();
+                Log.Warn("拒绝访问（不在白名单）来源=" + ip + " 路径=" + path);
+                return SendError(ns, 403, "该 IP（" + ip + "）不在允许访问的列表中，请在 config.txt 的 allow 里添加。");
+            }
+
             if (path == "/api/notes" && method == "GET")
             {
                 List<NoteMeta> notes = LoadNotes();
@@ -938,6 +982,11 @@ namespace MyNotes
             if (path.StartsWith("/notes/", StringComparison.OrdinalIgnoreCase))
             {
                 return ServeNoteFile(ns, path.Substring(7));
+            }
+
+            if (path.StartsWith("/image/", StringComparison.OrdinalIgnoreCase))
+            {
+                return ServeImageFile(ns, path.Substring(7));
             }
 
             return ServeAsset(ns, path, headers);
@@ -1089,6 +1138,54 @@ namespace MyNotes
         }
 
         /* ---------------------------------------------------------
+           局域网访问白名单
+           allow 为空 = 不限；配置后只允许列表内的地址访问数据接口。
+           支持单个 IP 和 CIDR（如 192.168.1.0/24）。
+           --------------------------------------------------------- */
+        private static bool IsAddressAllowed(IPEndPoint ep)
+        {
+            if (string.IsNullOrWhiteSpace(Cfg.Allow)) return true;
+            if (ep == null) return false;
+
+            string clientIp = ep.Address.ToString();
+            string[] rules = Cfg.Allow.Split(new char[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 0; i < rules.Length; i++)
+            {
+                if (IpMatchesRule(clientIp, rules[i].Trim())) return true;
+            }
+            return false;
+        }
+
+        private static bool IpMatchesRule(string clientIp, string rule)
+        {
+            if (string.IsNullOrEmpty(rule)) return false;
+
+            int slash = rule.IndexOf('/');
+            if (slash > 0)
+            {
+                int prefix;
+                if (!int.TryParse(rule.Substring(slash + 1), out prefix) || prefix < 0 || prefix > 32) return false;
+                uint net = IpToUInt(rule.Substring(0, slash));
+                uint ip = IpToUInt(clientIp);
+                if (ip == 0) return false;
+                uint mask = prefix == 0 ? 0u : (0xFFFFFFFFu << (32 - prefix));
+                return (ip & mask) == (net & mask);
+            }
+            return string.Equals(clientIp, rule, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static uint IpToUInt(string ip)
+        {
+            try
+            {
+                byte[] b = IPAddress.Parse(ip).GetAddressBytes();
+                if (b.Length != 4) return 0;
+                return ((uint)b[0] << 24) | ((uint)b[1] << 16) | ((uint)b[2] << 8) | b[3];
+            }
+            catch { return 0; }
+        }
+
+        /* ---------------------------------------------------------
            图片上传：POST /api/upload?name=xxx.png  请求体为原始二进制
            保存到 notes 目录，返回 Markdown 里可用的相对路径
            --------------------------------------------------------- */
@@ -1125,8 +1222,9 @@ namespace MyNotes
             try
             {
                 if (!Directory.Exists(NotesDir)) Directory.CreateDirectory(NotesDir);
-                string target = Path.Combine(NotesDir, safeName);
-                string root = Path.GetFullPath(NotesDir).TrimEnd('\\') + Path.DirectorySeparatorChar;
+                if (!Directory.Exists(ImageDir)) Directory.CreateDirectory(ImageDir);
+                string target = Path.Combine(ImageDir, safeName);
+                string root = Path.GetFullPath(ImageDir).TrimEnd('\\') + Path.DirectorySeparatorChar;
                 if (!Path.GetFullPath(target).StartsWith(root, StringComparison.OrdinalIgnoreCase))
                     return SendError(ns, 403, "路径越界，已拒绝。");
 
@@ -1135,7 +1233,7 @@ namespace MyNotes
                          + (ep == null ? "?" : ep.Address.ToString()));
 
                 StringBuilder sb = new StringBuilder();
-                sb.Append("{\"ok\":true,\"path\":\"").Append(JsonEsc("notes/" + safeName)).Append("\"");
+                sb.Append("{\"ok\":true,\"path\":\"").Append(JsonEsc("image/" + safeName)).Append("\"");
                 sb.Append(",\"name\":\"").Append(JsonEsc(safeName)).Append("\"");
                 sb.Append(",\"bytes\":").Append(body.Length.ToString(CultureInfo.InvariantCulture)).Append("}");
                 return Send(ns, 200, "OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(sb.ToString()));
@@ -1193,7 +1291,7 @@ namespace MyNotes
 
             string candidate = baseName + ext;
             int n2 = 1;
-            while (File.Exists(Path.Combine(NotesDir, candidate)))
+            while (File.Exists(Path.Combine(ImageDir, candidate)))
             {
                 candidate = baseName + "-" + n2.ToString(CultureInfo.InvariantCulture) + ext;
                 n2++;
@@ -1207,10 +1305,9 @@ namespace MyNotes
                 || name.IndexOf('/') >= 0 || name.IndexOf('\\') >= 0)
                 return SendError(ns, 403, "非法路径");
 
-            // notes 目录里既可以放 .md，也可以放 md 里引用的图片
-            bool isMarkdown = name.EndsWith(".md", StringComparison.OrdinalIgnoreCase);
-            bool isImage = IsImageFile(name);
-            if (!isMarkdown && !isImage) return SendError(ns, 403, "只允许读取 .md 和图片文件");
+            // notes 目录只放 .md；图片统一放在 image 目录
+            if (!name.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
+                return SendError(ns, 403, "notes 目录只提供 .md 文件，图片请放在 image 目录");
 
             string full = Path.Combine(NotesDir, name);
             if (!File.Exists(full))
@@ -1232,6 +1329,76 @@ namespace MyNotes
             string ext = Path.GetExtension(name).ToLowerInvariant();
             return ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".gif"
                 || ext == ".webp" || ext == ".bmp" || ext == ".svg" || ext == ".avif";
+        }
+
+        /* 图片目录：只提供图片文件 */
+        private static int ServeImageFile(NetworkStream ns, string name)
+        {
+            if (string.IsNullOrEmpty(name) || name.IndexOf("..", StringComparison.Ordinal) >= 0
+                || name.IndexOf('/') >= 0 || name.IndexOf('\\') >= 0 || !IsImageFile(name))
+                return SendError(ns, 403, "非法路径");
+
+            string full = Path.Combine(ImageDir, name);
+            if (!File.Exists(full))
+                return Send(ns, 404, "Not Found", "text/plain; charset=utf-8", Encoding.UTF8.GetBytes("404 Not Found"));
+            try
+            {
+                byte[] data = File.ReadAllBytes(full);
+                return Send(ns, 200, "OK", MimeType(name), data);
+            }
+            catch (Exception ex)
+            {
+                Log.Error("读取图片失败 " + name + " : " + ex.Message);
+                return Send(ns, 500, "Internal Server Error", "text/plain; charset=utf-8", Encoding.UTF8.GetBytes("500"));
+            }
+        }
+
+        /* 1.2.x 把图片放在 notes/ 里，1.3 起统一放到 image/，这里做一次性迁移 */
+        private static void MigrateImagesFromNotes()
+        {
+            try
+            {
+                if (!Directory.Exists(NotesDir)) return;
+                string[] files = Directory.GetFiles(NotesDir);
+                List<string> moved = new List<string>();
+
+                for (int i = 0; i < files.Length; i++)
+                {
+                    if (!IsImageFile(files[i])) continue;
+                    string name = Path.GetFileName(files[i]);
+                    string dest = Path.Combine(ImageDir, name);
+                    try
+                    {
+                        if (File.Exists(dest)) File.Delete(files[i]);
+                        else File.Move(files[i], dest);
+                        moved.Add(name);
+                    }
+                    catch { }
+                }
+                if (moved.Count == 0) return;
+
+                // 同步改掉 .md 里的引用
+                string[] mds = Directory.GetFiles(NotesDir, "*.md");
+                int rewritten = 0;
+                for (int i = 0; i < mds.Length; i++)
+                {
+                    try
+                    {
+                        string text = File.ReadAllText(mds[i], Encoding.UTF8);
+                        string updated = text;
+                        for (int k = 0; k < moved.Count; k++)
+                            updated = updated.Replace("notes/" + moved[k], "image/" + moved[k]);
+                        if (updated != text)
+                        {
+                            File.WriteAllText(mds[i], updated, new UTF8Encoding(false));
+                            rewritten++;
+                        }
+                    }
+                    catch { }
+                }
+                Log.Info("已把 " + moved.Count + " 张图片迁移到 image 目录，更新 " + rewritten + " 篇笔记的引用");
+            }
+            catch { }
         }
 
         private static int ServeAsset(NetworkStream ns, string path, Dictionary<string, string> headers)
@@ -1421,6 +1588,7 @@ namespace MyNotes
             else if (IsRemoteReadOnly()) Console.WriteLine("  写权限     : 局域网只读 / 本机可保存");
             else Console.WriteLine("  写权限     : 允许保存");
             if (Cfg.Token.Length > 0) Console.WriteLine("  写令牌     : 已启用（需 X-KB-Token 头）");
+            if (lan) Console.WriteLine("  局域网白名单: " + (string.IsNullOrWhiteSpace(Cfg.Allow) ? "未限制（所有来源可访问）" : Cfg.Allow));
 
             WriteColor("--------------------------------------------------------------", ConsoleColor.DarkGray);
             WriteColor("  本机访问   : http://127.0.0.1:" + Cfg.Port + "/", ConsoleColor.Green);

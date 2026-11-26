@@ -7,7 +7,7 @@
 
 ## 为什么用它
 
-- **单文件**：一个 `MyNotes-V1.2.0.exe`，拷到哪台 Windows 都能跑，不用安装
+- **单文件**：一个 `MyNotes-V1.3.0.exe`，拷到哪台 Windows 都能跑，不用安装
 - **完全离线**：所有前端资源（含公式、流程图、代码高亮）都打包在 exe 里，零外网请求
 - **数据是你的**：笔记就是 `notes` 目录下的 `.md` 文件，用记事本、VS Code、Obsidian 都能打开
 - **浏览器里直接编辑**：所见即所得，也支持 Markdown 原样输入
@@ -17,16 +17,17 @@
 
 ## 快速开始
 
-1. 下载 `MyNotes-V1.2.0.exe`（在 Releases 页面）
+1. 下载 `MyNotes-V1.3.0.exe`（在 Releases 页面）
 2. 放到任意文件夹，双击运行
 3. 浏览器打开 `http://127.0.0.1:8080/`
 
 首次运行会在 exe 同级自动生成：
 
 ```
-MyNotes-V1.2.0.exe
+MyNotes-V1.3.0.exe
 config.txt        ← 配置：端口、访问范围、写权限、令牌
 notes\            ← 笔记目录，附带 5 篇功能示例
+image\            ← 图片目录（笔记里插入的图片）
 log\              ← 运行日志（满 10 MB 自动滚动）
 ```
 
@@ -75,10 +76,10 @@ log\              ← 运行日志（满 10 MB 自动滚动）
 | 粘贴 | 截图后按 `Ctrl + V` |
 | 按钮 | 点编辑栏「🖼 插入图片」选文件（可多选） |
 
-图片会存到 `notes\` 里（和笔记同目录），正文自动写入 `![说明](notes/文件名.png)`。
+图片会存到 **`image\`** 目录（和 `notes` 同级），正文自动写入 `![说明](image/文件名.png)`。
 支持 png / jpg / jpeg / gif / webp / bmp / svg / avif，单张上限 20 MB。
 
-也可以把图片文件直接放进 `notes\`，手写 `![说明](notes/xxx.png)` 引用。
+也可以把图片文件直接放进 `image\`，手写 `![说明](image/xxx.png)` 引用。
 
 ## 配置
 
@@ -93,7 +94,21 @@ notes=             # 笔记目录，留空=同级 notes；也可填绝对路径
 open=false         # 启动后自动打开浏览器
 log=true           # 是否写日志到 log 目录
 hide=false         # 是否隐藏控制台窗口（后台运行）
+allow=             # 局域网白名单：IP 或 CIDR，逗号分隔；留空=不限
 ```
+
+### 局域网白名单
+
+`bind=lan` 时默认同网段的所有设备都能访问。如果只想放行特定地址：
+
+```ini
+bind=lan
+allow=192.168.1.10,192.168.1.0/24
+```
+
+- 支持单个 IP 和 CIDR 网段，逗号分隔
+- **本机 127.0.0.1 始终放行**，不受白名单影响
+- 名单外的来源能看到页面，但读取笔记/图片会被拒绝，页面会提示具体原因
 
 ### 三种写权限
 
@@ -113,21 +128,22 @@ hide=false         # 是否隐藏控制台窗口（后台运行）
 命令行参数优先级高于 `config.txt`。
 
 ```
-MyNotes-V1.2.0.exe [端口] [选项…]
+MyNotes-V1.3.0.exe [端口] [选项…]
 ```
 
 | 示例 | 说明 |
 |------|------|
-| `MyNotes-V1.2.0.exe` | 按 config.txt 运行 |
-| `MyNotes-V1.2.0.exe 8081` | 换端口 |
-| `MyNotes-V1.2.0.exe --lan` | 允许局域网访问 |
-| `MyNotes-V1.2.0.exe --lan --readonly` | 局域网只读，本机可编辑 |
-| `MyNotes-V1.2.0.exe --lan --token=abc123` | 局域网可写，需令牌 |
-| `MyNotes-V1.2.0.exe --notes D:\notes` | 指向已有笔记目录 |
-| `MyNotes-V1.2.0.exe --open` | 启动后自动打开浏览器 |
-| `MyNotes-V1.2.0.exe --no-log` | 本次不写日志 |
-| `MyNotes-V1.2.0.exe --hide` | 隐藏控制台窗口，后台运行 |
-| `MyNotes-V1.2.0.exe -h` | 查看全部参数 |
+| `MyNotes-V1.3.0.exe` | 按 config.txt 运行 |
+| `MyNotes-V1.3.0.exe 8081` | 换端口 |
+| `MyNotes-V1.3.0.exe --lan` | 允许局域网访问 |
+| `MyNotes-V1.3.0.exe --lan --readonly` | 局域网只读，本机可编辑 |
+| `MyNotes-V1.3.0.exe --lan --token=abc123` | 局域网可写，需令牌 |
+| `MyNotes-V1.3.0.exe --lan --allow=192.168.1.0/24` | 只允许指定网段访问 |
+| `MyNotes-V1.3.0.exe --notes D:\notes` | 指向已有笔记目录 |
+| `MyNotes-V1.3.0.exe --open` | 启动后自动打开浏览器 |
+| `MyNotes-V1.3.0.exe --no-log` | 本次不写日志 |
+| `MyNotes-V1.3.0.exe --hide` | 隐藏控制台窗口，后台运行 |
+| `MyNotes-V1.3.0.exe -h` | 查看全部参数 |
 
 停止服务：在窗口按 `Q` 或 `Esc`，或按 `Ctrl + C`。
 
@@ -195,6 +211,7 @@ MyNotes/
 ├── tools/convert-datajs.bat  上面那个的快捷入口
 ├── build.bat                 一键打包 -> dist\MyNotes-V<版本>.exe
 ├── samples/                  示例笔记（打包进 exe，首启释放）
+├── image/                    （运行时生成）笔记里插入的图片
 ├── html_note2/               前端
 │   ├── index.html
 │   ├── app.js                交互逻辑
@@ -214,7 +231,7 @@ MyNotes/
 build.bat
 ```
 
-产物：`dist\MyNotes-V1.2.0.exe`
+产物：`dist\MyNotes-V1.3.0.exe`
 
 版本号来自 `src/AssemblyInfo.cs`，改完重新打包，文件名和 exe 版本信息会一起更新。
 也可以临时指定：`build.bat -Version 1.1.0`。
@@ -236,7 +253,7 @@ server.bat
 
 1. 改 `src/AssemblyInfo.cs` 里的 `AssemblyVersion`（如 `1.2.0.0`）
 2. 在 `CHANGELOG.md` 顶部加一节
-3. 运行 `build.bat`，产物自动变成 `dist\MyNotes-V1.2.0.exe`
+3. 运行 `build.bat`，产物自动变成 `dist\MyNotes-V1.3.0.exe`
 4. 把 exe 上传到 GitHub Releases
 
 ## 从旧版 data.js 迁移
@@ -287,7 +304,7 @@ powershell -ExecutionPolicy Bypass -File tools\convert-datajs.ps1 ^
 ## 常见问题
 
 **页面打不开 / 白屏**
-程序窗口没启动或被关了；端口被占用就换一个：`MyNotes-V1.2.0.exe 8081`。
+程序窗口没启动或被关了；端口被占用就换一个：`MyNotes-V1.3.0.exe 8081`。
 页面加载失败时会直接显示原因和「重试」按钮。
 
 **保存报「局域网只读模式」**
