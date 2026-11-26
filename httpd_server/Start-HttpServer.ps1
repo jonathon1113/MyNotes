@@ -402,7 +402,7 @@ if ($Lan -and $lanIPs.Count -gt 0) {
     Write-Host "  局域网访问 : 未开启（server.bat --lan 可开启）" -ForegroundColor DarkGray
 }
 Write-Host "--------------------------------------------------------------" -ForegroundColor DarkGray
-Write-Host "  按 Ctrl+C 停止服务" -ForegroundColor White
+Write-Host "  停止服务：按 Q 或 Esc（Ctrl+C 也可以，之后按 Y 确认）" -ForegroundColor White
 Write-Host "==============================================================" -ForegroundColor Cyan
 Write-Host ""
 
@@ -433,9 +433,32 @@ try {
     exit 1
 }
 
+$script:kbStop = $false
+$script:kbCanReadKeys = $true
+try { $null = [Console]::KeyAvailable } catch { $script:kbCanReadKeys = $false }
+
 while ($listener.IsListening) {
+    # 用 GetContextAsync + 200ms 轮询，代替阻塞的 GetContext()。
+    # 阻塞调用期间 PowerShell 收不到 Ctrl+C（要等下一个请求进来才有机会响应），
+    # 表现就是"按了 Ctrl+C 停不下来"。定期交还一次控制权即可正常中断。
+    $ctxTask = $listener.GetContextAsync()
+    while (-not $ctxTask.Wait(200)) {
+        if (-not $listener.IsListening) { break }
+        # 顺手支持按 Q / Esc 退出（控制台不可读键盘时自动跳过）
+        if ($script:kbCanReadKeys) {
+            try {
+                while ([Console]::KeyAvailable) {
+                    $k = [Console]::ReadKey($true)
+                    if ($k.Key -eq 'Q' -or $k.Key -eq 'Escape') { $script:kbStop = $true; break }
+                }
+            } catch { $script:kbCanReadKeys = $false }
+        }
+        if ($script:kbStop) { break }
+    }
+    if ($script:kbStop -or -not $ctxTask.IsCompleted) { break }
+
     $context = $null
-    try { $context = $listener.GetContext() } catch { continue }
+    try { $context = $ctxTask.Result } catch { continue }
     if ($null -eq $context) { continue }
 
     $request  = $context.Request
