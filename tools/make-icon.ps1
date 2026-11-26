@@ -11,7 +11,7 @@
       64 及以下  经典 BMP(DIB)，兼容性最好，任何程序都能读
       128 / 256  PNG，体积小，Vista+ 的资源管理器正常显示
 
-    产物 html_note2\assets\app.ico 会被打进 exe（作为程序图标），
+    产物 assets\app.ico 会被打进 exe（作为程序图标），
     同时也用作网页 favicon。
 #>
 param(
@@ -22,7 +22,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 if ([string]::IsNullOrWhiteSpace($Out)) {
-    $Out = Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) '..\html_note2\assets\app.ico'
+    $Out = Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) '..\assets\app.ico'
 }
 $Out = [System.IO.Path]::GetFullPath($Out)
 
@@ -34,58 +34,56 @@ function New-IconBitmap {
     $bmp = New-Object System.Drawing.Bitmap($Size, $Size, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
     $g = [System.Drawing.Graphics]::FromImage($bmp)
     $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
-    $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+    $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
     $g.Clear([System.Drawing.Color]::Transparent)
 
-    $s = $Size / 256.0
+    $k = $Size / 256.0
 
-    function RectF([double]$x, [double]$y, [double]$w, [double]$h) {
-        return New-Object System.Drawing.RectangleF(
-            [float]($x * $s), [float]($y * $s), [float]($w * $s), [float]($h * $s))
-    }
-    function RoundPath([double]$x, [double]$y, [double]$w, [double]$h, [double]$r) {
+    # 圆角矩形路径（x/y/w/h/r 都用 256 基准坐标，内部按 k 缩放）
+    function New-RoundRect([double]$x, [double]$y, [double]$w, [double]$h, [double]$r) {
         $path = New-Object System.Drawing.Drawing2D.GraphicsPath
-        $rr = $r * $s
-        $path.AddArc((RectF $x $y $w $h), 0, 90)
-        $path.AddArc((RectF $x ($y + $h - 2 * $r) $w (2 * $r)), 90, 90)
-        $path.AddArc((RectF $x ($y + $h - 2 * $r) (2 * $r) (2 * $r)), 180, 90)
-        $path.AddArc((RectF ($x + $w - 2 * $r) $y (2 * $r) (2 * $r)), 270, 90)
+        $d = $r * 2 * $k
+        $path.AddArc([float]($x * $k), [float]($y * $k), [float]$d, [float]$d, 180, 90)
+        $path.AddArc([float](($x + $w) * $k - $d), [float]($y * $k), [float]$d, [float]$d, 270, 90)
+        $path.AddArc([float](($x + $w) * $k - $d), [float](($y + $h) * $k - $d), [float]$d, [float]$d, 0, 90)
+        $path.AddArc([float]($x * $k), [float](($y + $h) * $k - $d), [float]$d, [float]$d, 90, 90)
+        $path.CloseFigure()
         return $path
     }
 
-    # 背景：圆角方块 + 蓝色渐变
-    $bgPath = RoundPath 12 12 232 232 56
-    $brush = New-Object System.Drawing.Drawing2D.LinearGradientBrush(
-        (New-Object System.Drawing.PointF(12, 12)),
-        (New-Object System.Drawing.PointF(244, 244)),
-        ([System.Drawing.Color]::FromArgb(255, 108, 214, 245)),
+    # --- 背景：蓝色圆角方块 ---
+    $bgPath = New-RoundRect 8 8 240 240 56
+    $bgBrush = New-Object System.Drawing.Drawing2D.LinearGradientBrush(
+        (New-Object System.Drawing.PointF(8, 8)),
+        (New-Object System.Drawing.PointF(248, 248)),
+        ([System.Drawing.Color]::FromArgb(255, 116, 143, 252)),
         ([System.Drawing.Color]::FromArgb(255, 25, 113, 194)))
-    $g.FillPath($brush, $bgPath)
-    $brush.Dispose(); $bgPath.Dispose()
+    $g.FillPath($bgBrush, $bgPath)
+    $bgBrush.Dispose(); $bgPath.Dispose()
 
-    # 白色文档
-    $docBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 255, 255, 255))
-    $docPath = RoundPath 62 44 132 168 16
+    # --- 白色文档 ---
+    $docPath = New-RoundRect 56 36 132 184 20
+    $docBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::White)
     $g.FillPath($docBrush, $docPath)
     $docBrush.Dispose(); $docPath.Dispose()
 
-    # 文本行
+    # --- 文档里的三条横线 ---
     $lineBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 76, 110, 245))
-    $g.FillRectangle($lineBrush, (RectF 84 84 88 14))
-    $g.FillRectangle($lineBrush, (RectF 84 118 88 14))
-    $g.FillRectangle($lineBrush, (RectF 84 152 56 14))
+    $l1 = New-RoundRect 80 84 84 14 7; $g.FillPath($lineBrush, $l1); $l1.Dispose()
+    $l2 = New-RoundRect 80 120 84 14 7; $g.FillPath($lineBrush, $l2); $l2.Dispose()
+    $l3 = New-RoundRect 80 156 52 14 7; $g.FillPath($lineBrush, $l3); $l3.Dispose()
     $lineBrush.Dispose()
 
-    # 橙色点缀
-    $dot = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 240, 140, 0))
-    $g.FillEllipse($dot, (RectF 150 150 34 34))
-    $dot.Dispose()
+    # --- 右下角橙色点缀 ---
+    $dotBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 240, 140, 0))
+    $dot = New-RoundRect 190 178 44 44 22
+    $g.FillPath($dotBrush, $dot)
+    $dot.Dispose(); $dotBrush.Dispose()
 
     $g.Dispose()
     return $bmp
 }
 
-# 32bpp ARGB 位图 -> ICO 用的 DIB 条目（BITMAPINFOHEADER + BGRA + AND 掩码）
 function ConvertTo-DibEntry {
     param([System.Drawing.Bitmap]$Bmp)
 
@@ -151,7 +149,7 @@ New-Item -ItemType Directory -Force -Path $tmp | Out-Null
 $entries = @()
 foreach ($size in $Sizes) {
     $bmp = New-IconBitmap -Size $size
-    if ($size -le 64) {
+    if ($size -le 128) {
         $data = ConvertTo-DibEntry -Bmp $bmp
         $bmp.Dispose()
         $kind = 'BMP'

@@ -59,6 +59,8 @@ namespace MyNotes
         private static extern IntPtr GetConsoleWindow();
         [DllImport("user32.dll")]
         private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+        [DllImport("user32.dll")]
+        private static extern bool IsWindowVisible(IntPtr hWnd);
 
         private static int Main(string[] args)
         {
@@ -760,14 +762,18 @@ namespace MyNotes
                 if (!TryStartListener(addr, !firstRun)) return 1;
                 firstRun = false;
 
+                if (Cfg.Hide)
+                {
+                    // 先隐藏再打印，减少窗口闪现；
+                    // 部分环境（Windows Terminal 等）会把窗口重新显示，交给看门狗压住
+                    HideConsoleWindow();
+                    StartHideWatchdog();
+                    Log.Info("已隐藏控制台窗口（后台运行）");
+                }
+
                 PrintBanner();
                 Log.Info("服务已启动 http://127.0.0.1:" + Cfg.Port + "/  监听=" + addr.ToString());
 
-                if (Cfg.Hide)
-                {
-                    HideConsoleWindow();
-                    Log.Info("已隐藏控制台窗口（后台运行）");
-                }
 
                 if (Cfg.Open) TryOpenBrowser();
 
@@ -1628,6 +1634,24 @@ namespace MyNotes
                 if (h != IntPtr.Zero) ShowWindow(h, 0); // SW_HIDE
             }
             catch { }
+        }
+
+        /* 部分环境（Windows Terminal / 新版控制台宿主）会把隐藏的窗口重新显示，
+           启动后几秒内持续压住，确保真正看不到控制台 */
+        private static void StartHideWatchdog()
+        {
+            Thread t = new Thread(delegate()
+            {
+                IntPtr h = GetConsoleWindow();
+                if (h == IntPtr.Zero) return;
+                for (int i = 0; i < 40; i++)
+                {
+                    try { if (IsWindowVisible(h)) ShowWindow(h, 0); } catch { }
+                    Thread.Sleep(75);
+                }
+            });
+            t.IsBackground = true;
+            t.Start();
         }
 
         private static string VersionText()

@@ -4,7 +4,9 @@ node_modules/
 Thumbs.db
 .vscode/
 
-html_note2/notes/*.md
+# 个人笔记不入库，但保留目录本身
+html_note2/notes/*
+!html_note2/notes/.gitkeep
 dist/
 *.zip
 log/

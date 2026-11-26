@@ -89,7 +89,7 @@ $zipKb = [math]::Round((Get-Item $ZipPath).Length / 1KB)
 Write-Host ("        => assets.zip  " + $zipKb + " KB")
 
 Write-Host '  [2/3] 编译 KB.exe' -ForegroundColor Cyan
-$iconPath = Join-Path $Root 'html_note2\assets\app.ico'
+$iconPath = Join-Path $Root 'assets\app.ico'
 if (-not (Test-Path -LiteralPath $iconPath)) {
     Write-Host '        未找到图标，正在生成…' -ForegroundColor Yellow
     & (Join-Path $ToolsDir 'make-icon.ps1') | Out-Null

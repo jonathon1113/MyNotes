@@ -13,6 +13,7 @@
 - **浏览器里直接编辑**：所见即所得，也支持 Markdown 原样输入
 - **局域网共享**：手机、平板、同事的电脑都能看，还能控制只读 / 需令牌
 - **不需要管理员权限**：连局域网模式也不需要（不走 Windows HTTP.SYS）
+- **带应用图标**：exe 在资源管理器里显示独立图标
 - **可后台运行**：`--hide` 隐藏控制台，用网页上的「重启 / 停止」按钮控制
 
 ## 快速开始
@@ -226,7 +227,7 @@ MyNotes/
 │   ├── app.js                交互逻辑
 │   ├── loader.js             数据加载 / 保存
 │   ├── style.css
-│   ├── notes/                开发时用的笔记目录
+│   ├── notes/                开发时用的笔记目录（不入 git，仅保留 .gitkeep）
 │   └── assets/               前端依赖（marked / highlight.js / KaTeX / Mermaid / Turndown）
 ├── httpd_server/             PowerShell 开发版服务器
 └── docs/screenshot.png
