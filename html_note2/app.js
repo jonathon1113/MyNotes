@@ -344,6 +344,23 @@
         });
     }
 
+    /* mermaid 有 3.2MB —— 改为按需懒加载：
+       只有真正打开含图表的笔记时才下载，首屏不再为它买单。 */
+    var mermaidPromise = null;
+
+    function ensureMermaid() {
+        if (mermaidPromise) return mermaidPromise;
+        mermaidPromise = new Promise(function (resolve, reject) {
+            if (typeof mermaid !== 'undefined') { configureMermaid(); resolve(true); return; }
+            var s = document.createElement('script');
+            s.src = 'assets/mermaid.min.js';
+            s.onload = function () { configureMermaid(); resolve(true); };
+            s.onerror = function () { reject(new Error('mermaid 加载失败')); };
+            document.head.appendChild(s);
+        });
+        return mermaidPromise;
+    }
+
     function configureMermaid() {
         if (typeof mermaid === 'undefined') return;
         mermaid.initialize({
@@ -375,7 +392,7 @@
         //   所以 bash 里的 $$（PID 变量）、$1 $2、$PATH 会被整段原样保留，
         //   不会被误判成数学公式 —— 这正是旧实现会破坏代码块的原因。
         content = content.replace(
-            /```[sS]*?```|`[^`\n]*`|\$\$[\s\S]*?\$\$|\$([^\$\n]+?)\$/g,
+            /```[\s\S]*?```|`[^`\n]*`|\$\$[\s\S]*?\$\$|\$([^\$\n]+?)\$/g,
             function (match, inlineFormula) {
                 // 代码块或行内代码 —— 原样返回
                 if (match.charAt(0) === '`') return match;
@@ -388,6 +405,8 @@
 
                 // 行内公式 $...$
                 var f = String(inlineFormula).trim();
+                // 含中文的行内内容几乎不可能是公式（中文公式请用 $$...$$ 块级）
+                if (/[\u4e00-\u9fa5]/.test(f)) return match;
                 // 纯数字 / 金额区间（$100 到 $250）—— 不是公式
                 if (/^[\d\s.,\uff0c]+$/.test(f)) return match;
                 // 纯标识符（$PATH、$HOME）—— 更可能是 shell 变量
@@ -410,7 +429,8 @@
             try {
                 var rendered = katex.renderToString(formula.trim(), {
                     displayMode: true,
-                    throwOnError: false
+                    throwOnError: false,
+                    strict: false
                 });
                 html = html.replace('%%KATEX_BLOCK_' + idx + '%%', '<div class="katex-display">' + rendered + '</div>');
             } catch (e) {
@@ -423,7 +443,8 @@
             try {
                 var rendered = katex.renderToString(formula.trim(), {
                     displayMode: false,
-                    throwOnError: false
+                    throwOnError: false,
+                    strict: false
                 });
                 html = html.replace('%%KATEX_INLINE_' + idx + '%%', rendered);
             } catch (e) {
@@ -581,10 +602,10 @@
     }
 
     async function renderMermaidIn(root) {
-        if (typeof mermaid === 'undefined') return;
-
         var mermaidElements = root.querySelectorAll('.mermaid');
         if (mermaidElements.length === 0) return;
+        try { await ensureMermaid(); } catch (e) { return; }
+        if (typeof mermaid === 'undefined') return;
 
         for (var i = 0; i < mermaidElements.length; i++) {
             var el = mermaidElements[i];

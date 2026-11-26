@@ -1,4 +1,4 @@
-@echo off
+﻿@echo off
 chcp 65001 >nul
 title 本地知识库 - HTTP 服务器
 setlocal EnableDelayedExpansion
@@ -38,16 +38,22 @@ goto usage
 
 :parsed
 
-rem ---- 特权端口需要管理员 ----
+rem ---- 需要管理员的情况：特权端口 或 局域网模式 ----
+rem      绑定局域网 IP 会被 Windows 的 HTTP.SYS 拒绝，必须管理员权限
 set "NEED_ADMIN=0"
 for %%p in (80 443 21 22 23 25 53 445 3389) do if "%PORT%"=="%%p" set "NEED_ADMIN=1"
+if defined LAN set "NEED_ADMIN=1"
 
-net session >nul 2>&1
-set "IS_ADMIN=!errorlevel!"
+set "IS_ADMIN=False"
+for /f %%a in ('powershell -NoProfile -Command "(New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)"') do set "IS_ADMIN=%%a"
 
-if "!NEED_ADMIN!"=="1" if "!IS_ADMIN!" neq "0" (
+if "!NEED_ADMIN!"=="1" if "!IS_ADMIN!"=="False" (
     echo.
-    echo  端口 !PORT! 属于特权端口，正在申请管理员权限...
+    if defined LAN (
+        echo  局域网模式需要管理员权限（HTTP.SYS 限制），正在申请...
+    ) else (
+        echo  端口 !PORT! 属于特权端口，正在申请管理员权限...
+    )
     echo.
     powershell.exe -NoProfile -Command "Start-Process cmd.exe -ArgumentList '/c','\"%~f0\"','%*' -Verb RunAs"
     exit /b

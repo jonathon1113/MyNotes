@@ -1,57 +1,13 @@
 /**
- * 知识库笔记数据
- * 新增笔记：只需在 NOTES 数组中添加一个新对象即可
- * 无需修改 HTML / CSS / JS 文件
+ * 知识库笔记数据 —— 【自动生成，请勿手工修改】
+ *
+ * 由 tools\sync-data.ps1 从 notes\*.md 生成。
+ * 日常维护请直接编辑 notes\ 目录下的 .md 文件，然后重新运行本脚本。
+ *
+ * 说明：正常通过 httpd_server\server.bat 启动时，前端直接读取 notes\*.md，
+ *       本文件仅用于「双击 index.html（file:// 协议）」的只读回落场景。
  */
 const NOTES = [
-  {
-    id: "pass",
-    title: "1、杀毒卸载",
-    category: "一、常用Pass",
-    tags: ["pass", "杀毒", "亚信"],
-    updateTime: "2026-06-08",
-    content: `# 1.1、亚信杀毒常用密码
-`
-  },
-  {
-    id: "pass2",
-    title: "2、软联卸载",
-    category: "一、常用Pass",
-    tags: ["pass", "软联"],
-    updateTime: "2026-06-08",
-    content: `# 2.1、软联卸载常用密码
-## 2.1、办公网
-- [ ] **office站点**：设计-设计站点-站点管理
-- [ ] **设备**：准入设备agg1和agg2设备
-- [ ] **用户**：删除user01、user02
-- [ ] **认证授权**：认证规则（修改参数）-授权规则（删除规则）
-- [ ] **页面管理设置**：portal页面-修改为其他选项
-- 123456
-- Cq158247
-## 2.2、其他网
-\`\`\`
-# jjjj
-HCIE@system.com.ccq
-Security@123
-\`\`\`
-
-- [ ] **office站点**：设计-设计站点-站点管理
-- [ ] **设备**：准入设备agg1和agg2设备
-- [ ] **用户**：删除user01、user02
-- [ ] **认证授权**：认证规则（修改参数）-授权规则（删除规则）
-- [ ] **页面管理设置**：portal页面-修改为其他选项
-
-
-`
-  },
-  {
-    id: "ospf",
-    title: "OSPF 路由议详解",
-    category: "路由议",
-    tags: ["OSPF", "动态路由", "链路状态", "IGP"],
-    updateTime: "2026-06-08",
-    content: `# OSPF 路由协议详解`
-  },
   {
     id: "linux-ops",
     title: "Linux 运维基础",
@@ -530,7 +486,57 @@ Linux 运维需要掌握大量命令和工具，本文涵盖了日常工作中�
 | 网络 | ip, ping, ss, netstat, firewall-cmd |
 | 磁盘 | df, du, fdisk, mount, lvm |
 | 日志 | tail, less, grep, journalctl |
-| 包管理 | yum, apt, rpm, dpkg |`
+| 包管理 | yum, apt, rpm, dpkg |
+`
+  },
+  {
+    id: "ospf",
+    title: "OSPF 路由议详解",
+    category: "路由议",
+    tags: ["OSPF", "动态路由", "链路状态", "IGP"],
+    updateTime: "2026-06-08",
+    content: `# OSPF 路由协议详解
+`
+  },
+  {
+    id: "pass",
+    title: "1、杀毒卸载",
+    category: "一、常用Pass",
+    tags: ["pass", "杀毒", "亚信"],
+    updateTime: "2026-06-08",
+    content: `# 1.1、亚信杀毒常用密码
+`
+  },
+  {
+    id: "pass2",
+    title: "2、软联卸载",
+    category: "一、常用Pass",
+    tags: ["pass", "软联"],
+    updateTime: "2026-06-08",
+    content: `# 2.1、软联卸载常用密码
+## 2.1、办公网
+- [ ] **office站点**：设计-设计站点-站点管理
+- [ ] **设备**：准入设备agg1和agg2设备
+- [ ] **用户**：删除user01、user02
+- [ ] **认证授权**：认证规则（修改参数）-授权规则（删除规则）
+- [ ] **页面管理设置**：portal页面-修改为其他选项
+- 123456
+- Cq158247
+## 2.2、其他网
+\`\`\`
+# jjjj
+HCIE@system.com.ccq
+Security@123
+\`\`\`
+
+- [ ] **office站点**：设计-设计站点-站点管理
+- [ ] **设备**：准入设备agg1和agg2设备
+- [ ] **用户**：删除user01、user02
+- [ ] **认证授权**：认证规则（修改参数）-授权规则（删除规则）
+- [ ] **页面管理设置**：portal页面-修改为其他选项
+
+
+`
   },
   {
     id: "test",

@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     本地知识库 HTTP 服务器（PowerShell 5.1+ / Windows 内置，无需任何额外依赖）
 
@@ -279,7 +279,6 @@ function Save-NoteFile {
     $buf = New-Object byte[] $len
     $read = 0
     try {
-        $Request.InputStream.ReadTimeout = 15000
         while ($read -lt $len) {
             $n = $Request.InputStream.Read($buf, $read, $len - $read)
             if ($n -le 0) { break }
@@ -386,8 +385,20 @@ foreach ($p in $prefixes) {
 try {
     $listener.Start()
 } catch {
-    Write-Host "ERROR: 无法启动服务器（端口 $Port 可能被占用）：$($_.Exception.Message)" -ForegroundColor Red
-    Write-Host "TIP: 换一个端口，例如  server.bat 8081" -ForegroundColor Yellow
+    $msg = $_.Exception.Message
+    if ($msg -match 'denied|拒绝') {
+        Write-Host "ERROR: 绑定监听地址失败（Access is denied）" -ForegroundColor Red
+        if ($Lan) {
+            Write-Host "      Windows 的 HTTP.SYS 要求绑定局域网 IP 必须具备管理员权限。" -ForegroundColor Yellow
+            Write-Host "      请改用：server.bat --lan        （会自动申请管理员权限）" -ForegroundColor Yellow
+        } else {
+            Write-Host "      请确认没有其他程序占用该端口，或换一个端口。" -ForegroundColor Yellow
+            Write-Host "      例如：server.bat 8081" -ForegroundColor Yellow
+        }
+    } else {
+        Write-Host "ERROR: 无法启动服务器（端口 $Port 可能被占用）：$msg" -ForegroundColor Red
+        Write-Host "TIP: 换一个端口，例如  server.bat 8081" -ForegroundColor Yellow
+    }
     exit 1
 }
 
