@@ -1189,3 +1189,118 @@ body {
 [data-theme="dark"] .hljs {
     background: var(--code-bg);
 }
+
+
+/* ============================================================
+   数据模式徽章
+   ============================================================ */
+.mode-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 10px;
+    border-radius: 12px;
+    font-size: 12px;
+    white-space: nowrap;
+    border: 1px solid var(--border-color);
+    background: var(--bg-secondary);
+    color: var(--text-secondary);
+}
+.mode-badge-live { color: #2f9e44; border-color: rgba(47,158,68,.35); background: rgba(47,158,68,.08); }
+.mode-badge-embed { color: #f08c00; border-color: rgba(240,140,0,.35); background: rgba(240,140,0,.08); }
+
+/* ============================================================
+   文章内编辑按钮
+   ============================================================ */
+.article-edit-btn {
+    margin-top: 10px;
+    padding: 5px 12px;
+    font-size: 13px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-sm);
+    background: var(--bg-secondary);
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: all var(--transition-fast);
+}
+.article-edit-btn:hover { color: var(--accent); border-color: var(--accent); }
+
+/* ============================================================
+   编辑面板
+   ============================================================ */
+.editor-panel {
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 28px 40px 60px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+.editor-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--border-color);
+}
+.editor-head-title { font-weight: 600; font-size: 15px; }
+.editor-path {
+    font-family: ui-monospace, Consolas, monospace;
+    font-size: 12px;
+    color: var(--text-tertiary);
+    background: var(--bg-tertiary);
+    padding: 2px 8px;
+    border-radius: var(--radius-sm);
+}
+.editor-head-actions { margin-left: auto; display: flex; gap: 8px; }
+.editor-btn {
+    font: inherit;
+    font-size: 13px;
+    padding: 6px 13px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-sm);
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+    cursor: pointer;
+    transition: all var(--transition-fast);
+}
+.editor-btn:hover { border-color: var(--accent); color: var(--accent); }
+.editor-btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.editor-btn-primary:hover { opacity: .9; color: #fff; }
+.editor-btn:disabled { opacity: .5; cursor: not-allowed; }
+.editor-fields { display: grid; grid-template-columns: 1.4fr 1fr 1.2fr; gap: 10px; }
+.editor-fields input {
+    font: inherit; font-size: 13px;
+    padding: 7px 10px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-sm);
+    background: var(--bg);
+    color: var(--text-primary);
+}
+.editor-fields input:focus { outline: none; border-color: var(--accent); }
+#editor-body {
+    min-height: 380px;
+    padding: 14px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+    font-family: ui-monospace, Consolas, "Cascadia Code", monospace;
+    font-size: 13px;
+    line-height: 1.75;
+    resize: vertical;
+}
+#editor-body:focus { outline: none; border-color: var(--accent); }
+.editor-preview {
+    margin-top: 8px;
+    padding: 20px 24px;
+    border: 1px dashed var(--border-color-strong);
+    border-radius: var(--radius-md);
+    background: var(--bg);
+}
+.editor-preview > :first-child { margin-top: 0; }
+
+@media (max-width: 800px) {
+    .editor-panel { padding: 20px 16px 40px; }
+    .editor-fields { grid-template-columns: 1fr; }
+}

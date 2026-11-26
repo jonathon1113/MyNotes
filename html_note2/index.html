@@ -43,6 +43,7 @@
             </div>
         </div>
         <div class="header-right">
+            <span id="mode-badge" class="mode-badge" title="数据加载模式">…</span>
             <button id="theme-toggle" class="icon-btn" title="切换暗黑模式" aria-label="切换暗黑模式">
                 <svg class="icon-sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <circle cx="12" cy="12" r="5"></circle>
@@ -94,6 +95,26 @@
             </div>
             <!-- 笔记内容渲染区 -->
             <article id="article" class="article" style="display:none;"></article>
+
+            <!-- 笔记编辑面板 -->
+            <div id="editor-panel" class="editor-panel" style="display:none;">
+                <div class="editor-head">
+                    <span class="editor-head-title">✏️ 编辑笔记</span>
+                    <span id="editor-path" class="editor-path"></span>
+                    <span class="editor-head-actions">
+                        <button id="editor-preview" class="editor-btn" title="预览 Markdown 渲染效果">👁️ 预览</button>
+                        <button id="editor-save" class="editor-btn editor-btn-primary" title="保存 (Ctrl+S)">💾 保存</button>
+                        <button id="editor-cancel" class="editor-btn" title="取消 (Esc)">✖ 取消</button>
+                    </span>
+                </div>
+                <div class="editor-fields">
+                    <input type="text" id="editor-title" placeholder="标题 title" autocomplete="off">
+                    <input type="text" id="editor-category" placeholder="分类 category" autocomplete="off">
+                    <input type="text" id="editor-tags" placeholder="标签 tags（逗号分隔）" autocomplete="off">
+                </div>
+                <textarea id="editor-body" spellcheck="false" placeholder="Markdown 正文…"></textarea>
+                <div id="editor-preview-area" class="editor-preview article" style="display:none;"></div>
+            </div>
         </main>
 
         <!-- 右侧：当前文章目录 -->
@@ -137,6 +158,8 @@
     <script src="assets/mermaid.min.js"></script>
     <!-- 数据层 -->
     <script src="data.js"></script>
+    <!-- 数据层：加载 / 保存 -->
+    <script src="loader.js"></script>
     <!-- 逻辑层 -->
     <script src="app.js"></script>
 </body>

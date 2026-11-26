@@ -43,15 +43,32 @@
         backToTop: document.getElementById('back-to-top'),
         notification: document.getElementById('notification'),
         hljsLightTheme: document.getElementById('hljs-light-theme'),
-        hljsDarkTheme: document.getElementById('hljs-dark-theme')
+        hljsDarkTheme: document.getElementById('hljs-dark-theme'),
+        modeBadge: document.getElementById('mode-badge'),
+        editorPanel: document.getElementById('editor-panel'),
+        editorTitle: document.getElementById('editor-title'),
+        editorCategory: document.getElementById('editor-category'),
+        editorTags: document.getElementById('editor-tags'),
+        editorBody: document.getElementById('editor-body'),
+        editorPath: document.getElementById('editor-path'),
+        editorSave: document.getElementById('editor-save'),
+        editorCancel: document.getElementById('editor-cancel'),
+        editorPreview: document.getElementById('editor-preview'),
+        editorPreviewArea: document.getElementById('editor-preview-area')
     };
 
     /* ========================================
        初始化
        ======================================== */
-    function init() {
+    async function init() {
         // 恢复持久化状态
         restoreState();
+
+        // 加载笔记数据
+        //   http/https -> 读取服务端 notes/*.md（真实文件，可编辑保存）
+        //   file://     -> 回落到 data.js 内嵌数据（只读）
+        await KB.init();
+        updateModeBadge();
 
         // 渲染目录树和标签
         renderTree();
@@ -73,7 +90,7 @@
         // 根据URL hash尝试打开笔记
         if (window.location.hash) {
             var noteId = window.location.hash.slice(1);
-            var note = NOTES.find(function (n) { return n.id === noteId; });
+            var note = KB.notes.find(function (n) { return n.id === noteId; });
             if (note) {
                 openNote(note);
                 return;
@@ -81,8 +98,8 @@
         }
 
         // 默认打开第一篇笔记
-        if (NOTES && NOTES.length > 0) {
-            openNote(NOTES[0]);
+        if (KB.notes && KB.notes.length > 0) {
+            openNote(KB.notes[0]);
         }
     }
 
@@ -125,7 +142,7 @@
     function getCategories() {
         var cats = [];
         var seen = {};
-        NOTES.forEach(function (note) {
+        KB.notes.forEach(function (note) {
             if (!seen[note.category]) {
                 seen[note.category] = true;
                 cats.push(note.category);
@@ -135,7 +152,7 @@
     }
 
     function getNotesByCategory(category) {
-        return NOTES.filter(function (note) { return note.category === category; });
+        return KB.notes.filter(function (note) { return note.category === category; });
     }
 
     function renderTree() {
@@ -189,7 +206,7 @@
     }
 
     function updateNoteCount() {
-        var count = NOTES ? NOTES.length : 0;
+        var count = KB.notes ? KB.notes.length : 0;
         DOM.noteCount.textContent = count + ' 篇';
     }
 
@@ -198,7 +215,7 @@
        ======================================== */
     function renderTagFilter() {
         var tagMap = {};
-        NOTES.forEach(function (note) {
+        KB.notes.forEach(function (note) {
             if (note.tags) {
                 note.tags.forEach(function (tag) {
                     tagMap[tag] = (tagMap[tag] || 0) + 1;
@@ -337,24 +354,49 @@
         });
     }
 
+    /* Markdown -> HTML：KaTeX 预处理 -> marked 解析 -> KaTeX 后处理 */
+    function renderMarkdown(protectedData) {
+        var html = '';
+        if (typeof marked !== 'undefined') {
+            html = marked.parse(protectedData.content);
+        } else {
+            html = '<pre>' + escapeHtml(protectedData.content) + '</pre>';
+        }
+        return renderKaTeX(html, protectedData.katexBlocks, protectedData.katexInlines);
+    }
+
     /* KaTeX 预处理：在 marked 解析前保护公式 */
     function protectKaTeX(content) {
         var katexBlocks = [];
         var katexInlines = [];
 
-        // 保护块级公式 $$...$$
-        content = content.replace(/\$\$([\s\S]*?)\$\$/g, function (match, formula) {
-            katexBlocks.push(formula);
-            return '%%KATEX_BLOCK_' + (katexBlocks.length - 1) + '%%';
-        });
+        // 【关键】单次扫描，「代码块优先」消费：
+        //   代码块 / 行内代码的匹配分支排在公式分支之前，
+        //   所以 bash 里的 $$（PID 变量）、$1 $2、$PATH 会被整段原样保留，
+        //   不会被误判成数学公式 —— 这正是旧实现会破坏代码块的原因。
+        content = content.replace(
+            /```[sS]*?```|`[^`\n]*`|\$\$[\s\S]*?\$\$|\$([^\$\n]+?)\$/g,
+            function (match, inlineFormula) {
+                // 代码块或行内代码 —— 原样返回
+                if (match.charAt(0) === '`') return match;
 
-        // 保护行内公式 $...$（但不匹配 $$ 和数字范围如 $100）
-        content = content.replace(/\$([^\$\n]+?)\$/g, function (match, formula) {
-            // 跳过纯数字（如 $100）
-            if (/^\d+(\.\d+)?$/.test(formula)) return match;
-            katexInlines.push(formula);
-            return '%%KATEX_INLINE_' + (katexInlines.length - 1) + '%%';
-        });
+                // 块级公式 $$...$$
+                if (match.slice(0, 2) === '$$') {
+                    katexBlocks.push(match.slice(2, -2));
+                    return '%%KATEX_BLOCK_' + (katexBlocks.length - 1) + '%%';
+                }
+
+                // 行内公式 $...$
+                var f = String(inlineFormula).trim();
+                // 纯数字 / 金额区间（$100 到 $250）—— 不是公式
+                if (/^[\d\s.,\uff0c]+$/.test(f)) return match;
+                // 纯标识符（$PATH、$HOME）—— 更可能是 shell 变量
+                if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(f)) return match;
+
+                katexInlines.push(inlineFormula);
+                return '%%KATEX_INLINE_' + (katexInlines.length - 1) + '%%';
+            }
+        );
 
         return { content: content, katexBlocks: katexBlocks, katexInlines: katexInlines };
     }
@@ -400,16 +442,8 @@
         // 1. KaTeX 预处理
         var protectedData = protectKaTeX(note.content);
 
-        // 2. Markdown 解析
-        var html = '';
-        if (typeof marked !== 'undefined') {
-            html = marked.parse(protectedData.content);
-        } else {
-            html = '<pre>' + escapeHtml(note.content) + '</pre>';
-        }
-
-        // 3. KaTeX 后处理
-        html = renderKaTeX(html, protectedData.katexBlocks, protectedData.katexInlines);
+        // 2~3. Markdown 解析 + KaTeX 后处理
+        var html = renderMarkdown(protectedData);
 
         // 4. 构建文章元信息
         var metaHtml = '<div class="article-meta">';
@@ -418,6 +452,9 @@
         metaHtml += '<span>' + escapeHtml(note.category) + '</span>';
         metaHtml += '<span>更新于 ' + escapeHtml(note.updateTime) + '</span>';
         metaHtml += '</div>';
+        if (KB.mode === 'api' && note.path) {
+            metaHtml += '<button class="article-edit-btn" id="btn-edit-note" title="编辑这篇笔记">✏️ 编辑</button>';
+        }
         if (note.tags && note.tags.length > 0) {
             metaHtml += '<div class="article-tags">';
             note.tags.forEach(function (tag) {
@@ -429,6 +466,12 @@
 
         // 注入DOM后，为任务列表项添加class
         DOM.article.innerHTML = metaHtml + html;
+
+        // 编辑按钮
+        var editBtn = DOM.article.querySelector('#btn-edit-note');
+        if (editBtn) {
+            editBtn.addEventListener('click', function () { openEditor(note); });
+        }
 
         // 5.1 为任务列表项添加class（marked不会自动添加）
         var taskListItems = DOM.article.querySelectorAll('li:has(input[type="checkbox"])');
@@ -456,8 +499,13 @@
         var checkboxes = DOM.article.querySelectorAll('.task-list-item input[type="checkbox"]');
 
         checkboxes.forEach(function (checkbox, index) {
-            // 恢复保存的状态
-            var savedState = getTaskState(noteId, index);
+                // 用任务文本的哈希做 key，而不是数组下标 ——
+                // 否则在上方插入/删除一个任务会让下面所有勾选状态整体错位。
+                var li = checkbox.closest('.task-list-item');
+                var tKey = taskKey(noteId, li ? li.textContent.trim() : String(index));
+
+                // 恢复保存的状态
+                var savedState = getTaskState(noteId, tKey);
             if (savedState !== null) {
                 checkbox.checked = savedState;
                 updateTaskItemStyle(checkbox);
@@ -473,7 +521,7 @@
                 updateTaskItemStyle(checkbox);
 
                 // 保存状态到localStorage
-                saveTaskState(noteId, index, checkbox.checked);
+                saveTaskState(noteId, tKey, checkbox.checked);
 
                 // 显示提示
                 var taskText = checkbox.closest('.task-list-item').textContent.trim();
@@ -502,24 +550,40 @@
         }
     }
 
-    function saveTaskState(noteId, taskIndex, isChecked) {
-        var key = 'kb-task-' + noteId;
-        var states = JSON.parse(localStorage.getItem(key) || '{}');
-        states[taskIndex] = isChecked;
-        localStorage.setItem(key, JSON.stringify(states));
+    /* 任务勾选状态：key = 笔记 id + 任务文本哈希 */
+    function taskKey(noteId, text) {
+        var h = 5381;
+        var s = String(text == null ? '' : text).trim();
+        for (var i = 0; i < s.length; i++) {
+            h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+        }
+        return 'kb-task-' + noteId + '-' + (h >>> 0).toString(36);
     }
 
-    function getTaskState(noteId, taskIndex) {
+    function saveTaskState(noteId, tKey, isChecked) {
         var key = 'kb-task-' + noteId;
-        var states = JSON.parse(localStorage.getItem(key) || '{}');
-        return states.hasOwnProperty(String(taskIndex)) ? states[taskIndex] : null;
+        var states = {};
+        try { states = JSON.parse(localStorage.getItem(key) || '{}'); } catch (e) { states = {}; }
+        states[tKey] = isChecked;
+        try { localStorage.setItem(key, JSON.stringify(states)); } catch (e) { }
+    }
+
+    function getTaskState(noteId, tKey) {
+        var key = 'kb-task-' + noteId;
+        var states = {};
+        try { states = JSON.parse(localStorage.getItem(key) || '{}'); } catch (e) { states = {}; }
+        return Object.prototype.hasOwnProperty.call(states, tKey) ? states[tKey] : null;
     }
 
     /* Mermaid 图表渲染 */
     async function renderMermaidDiagrams() {
+        return renderMermaidIn(DOM.article);
+    }
+
+    async function renderMermaidIn(root) {
         if (typeof mermaid === 'undefined') return;
 
-        var mermaidElements = DOM.article.querySelectorAll('.mermaid');
+        var mermaidElements = root.querySelectorAll('.mermaid');
         if (mermaidElements.length === 0) return;
 
         for (var i = 0; i < mermaidElements.length; i++) {
@@ -615,6 +679,8 @@
         // 显示文章区，隐藏欢迎页
         DOM.welcome.style.display = 'none';
         DOM.article.style.display = 'block';
+        DOM.editorPanel.style.display = 'none';
+        DOM.toc.style.display = '';
 
         // 渲染笔记内容
         renderNote(note);
@@ -645,7 +711,7 @@
         });
 
         // 设置当前激活
-        var activeItem = DOM.tree.querySelector('.tree-item[data-note-id="' + noteId + '"]');
+        var activeItem = DOM.tree.querySelector('.tree-item[data-note-id="' + cssEscape(noteId) + '"]');
         if (activeItem) {
             activeItem.classList.add('active');
 
@@ -673,7 +739,7 @@
         query = query.trim().toLowerCase();
         var results = [];
 
-        NOTES.forEach(function (note) {
+        KB.notes.forEach(function (note) {
             var titleMatch = note.title.toLowerCase().indexOf(query) !== -1;
             var tagMatch = note.tags && note.tags.some(function (tag) { return tag.toLowerCase().indexOf(query) !== -1; });
             var contentMatch = note.content.toLowerCase().indexOf(query) !== -1;
@@ -927,7 +993,7 @@
             var treeItem = e.target.closest('.tree-item');
             if (treeItem) {
                 var noteId = treeItem.getAttribute('data-note-id');
-                var note = NOTES.find(function (n) { return n.id === noteId; });
+                var note = KB.notes.find(function (n) { return n.id === noteId; });
                 if (note) {
                     openNote(note);
                 }
@@ -970,7 +1036,7 @@
             var item = e.target.closest('.search-result-item');
             if (item) {
                 var noteId = item.getAttribute('data-note-id');
-                var note = NOTES.find(function (n) { return n.id === noteId; });
+                var note = KB.notes.find(function (n) { return n.id === noteId; });
                 if (note) {
                     openNote(note);
                 }
@@ -987,7 +1053,13 @@
                 DOM.searchInput.focus();
                 DOM.searchInput.select();
             }
+            if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+                e.preventDefault();
+                if (editing) saveEditor();
+                return;
+            }
             if (e.key === 'Escape') {
+                if (editing) { closeEditor(); return; }
                 closeSearchResults();
                 DOM.searchInput.blur();
             }
@@ -995,6 +1067,11 @@
 
         // 暗黑模式切换
         DOM.themeToggle.addEventListener('click', toggleDarkMode);
+
+        // 编辑器
+        DOM.editorSave.addEventListener('click', saveEditor);
+        DOM.editorCancel.addEventListener('click', closeEditor);
+        DOM.editorPreview.addEventListener('click', previewEditor);
 
         // 内容区滚动事件
         DOM.contentArea.addEventListener('scroll', function () {
@@ -1029,13 +1106,115 @@
     }
 
     /* ========================================
+       模式标识 & 笔记编辑
+       ======================================== */
+    var editing = null;   // 正在编辑的笔记副本
+
+    function updateModeBadge() {
+        var el = DOM.modeBadge;
+        if (!el) return;
+        if (KB.mode === 'api') {
+            el.textContent = '📁 磁盘文件';
+            el.title = '已连接本地服务：笔记来自 notes/*.md，可直接编辑并保存回磁盘';
+            el.className = 'mode-badge mode-badge-live';
+        } else {
+            el.textContent = '📦 内嵌只读';
+            el.title = '未连接本地服务：使用 data.js 内嵌数据（只读）';
+            el.className = 'mode-badge mode-badge-embed';
+        }
+    }
+
+    function openEditor(note) {
+        if (KB.mode !== 'api' || !note.path) {
+            showNotification('当前是内嵌只读模式，无法编辑');
+            return;
+        }
+        editing = {
+            note: note,
+            title: note.title,
+            category: note.category,
+            tags: (note.tags || []).slice(),
+            content: note.content
+        };
+        DOM.editorTitle.value = editing.title;
+        DOM.editorCategory.value = editing.category;
+        DOM.editorTags.value = editing.tags.join(', ');
+        DOM.editorBody.value = editing.content;
+        DOM.editorPath.textContent = note.path;
+        DOM.editorPreviewArea.style.display = 'none';
+        DOM.editorPreviewArea.innerHTML = '';
+        DOM.article.style.display = 'none';
+        DOM.toc.style.display = 'none';
+        DOM.editorPanel.style.display = 'block';
+        DOM.editorBody.focus();
+    }
+
+    function closeEditor() {
+        editing = null;
+        DOM.editorPanel.style.display = 'none';
+        DOM.editorPreviewArea.style.display = 'none';
+        DOM.article.style.display = 'block';
+        DOM.toc.style.display = '';
+    }
+
+    async function saveEditor() {
+        if (!editing) return;
+        var target = editing.note;
+        var draft = {
+            id: target.id,
+            title: DOM.editorTitle.value.trim() || target.title,
+            category: DOM.editorCategory.value.trim() || '未分类',
+            tags: DOM.editorTags.value.split(',').map(function (s) { return s.trim(); }).filter(Boolean),
+            updateTime: target.updateTime,
+            content: DOM.editorBody.value,
+            path: target.path
+        };
+        DOM.editorSave.disabled = true;
+        try {
+            await KB.save(draft);
+            target.title = draft.title;
+            target.category = draft.category;
+            target.tags = draft.tags;
+            target.content = draft.content;
+            target.updateTime = draft.updateTime;
+            closeEditor();
+            renderTree();
+            renderTagFilter();
+            updateNoteCount();
+            openNote(target);
+            showNotification('✓ 已保存到磁盘：' + target.path);
+        } catch (e) {
+            showNotification('保存失败：' + e.message);
+        } finally {
+            DOM.editorSave.disabled = false;
+        }
+    }
+
+    function previewEditor() {
+        if (!editing) return;
+        var html = renderMarkdown(protectKaTeX(DOM.editorBody.value));
+        DOM.editorPreviewArea.innerHTML = html;
+        // 去掉标题 id，避免与正文目录产生重复锚点
+        DOM.editorPreviewArea.querySelectorAll('[id]').forEach(function (el) { el.removeAttribute('id'); });
+        DOM.editorPreviewArea.style.display = 'block';
+        renderMermaidIn(DOM.editorPreviewArea);
+    }
+
+    /* ========================================
        工具函数
        ======================================== */
     function escapeHtml(text) {
-        if (!text) return '';
+        if (text === null || text === undefined) return '';
         var div = document.createElement('div');
-        div.textContent = text;
-        return div.innerHTML;
+        div.textContent = String(text);
+        // innerHTML 只转义 & < >，不转义引号 —— 必须补上，
+        // 否则 id / category / tag 里的引号会破坏 data-* 属性边界。
+        return div.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    function cssEscape(value) {
+        if (window.CSS && typeof window.CSS.escape === 'function') return window.CSS.escape(value);
+        return String(value).replace(/["\\]/g, '\\$&');
     }
 
     /* ========================================
