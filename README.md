@@ -2,6 +2,33 @@
 
 完全离线的个人知识库。数据就是硬盘上真实的 Markdown 文件，浏览器直接读写。
 
+## 两种用法
+
+### 方式一：单文件 exe（推荐分发）
+
+```
+dist\KB.exe          ← 拷到任意位置即可运行
+```
+
+首次运行会在 exe 同级自动生成：
+
+```
+KB.exe
+config.txt        ← 端口、访问范围、写权限、令牌、笔记目录
+notes\            ← 3 篇通用示例，可以直接改/删
+```
+
+前端资源已内嵌在 exe 里，不会额外落盘。改 `config.txt` 重启生效，
+也可以用命令行参数临时覆盖。
+
+重新打包（改过前端或源码后）：
+
+```bat
+build.bat
+```
+
+### 方式二：PowerShell 服务器（开发/调试）
+
 ```bat
 cd httpd_server
 server.bat
@@ -30,6 +57,9 @@ Windows 会再问一句 `Terminate batch job (Y/N)?`，按 `Y` 即可。
 
 ```
 MyNotes/
+├── src/KB.cs                exe 版源码（C# 5，单文件）
+├── tools/build.ps1          打包脚本
+├── build.bat                一键打包 -> dist\KB.exe
 ├── html_note2/              前端（站点根目录）
 │   ├── index.html
 │   ├── app.js               交互逻辑（目录树/搜索/标签/任务清单/渲染管线）
@@ -63,6 +93,17 @@ MyNotes/
 
 ```bat
 server.bat [端口] [目录] [--lan] [--readonly] [--token=xxx] [--open]
+```
+
+exe 版的参数是同一套（`KB.exe --help` 可查）：
+
+```bat
+KB.exe                          按 config.txt 运行
+KB.exe 8081                     换端口
+KB.exe --lan --readonly         局域网只读，本机仍可编辑
+KB.exe --lan --token=abc123     局域网可写（需令牌）
+KB.exe --notes D:\my\notes      指向已有笔记目录
+KB.exe --open                   启动后自动打开浏览器
 ```
 
 | 组合 | 效果 |
