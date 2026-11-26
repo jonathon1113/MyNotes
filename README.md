@@ -7,7 +7,7 @@
 
 ## 为什么用它
 
-- **单文件**：一个 `MyNotes-V1.0.0.exe`，拷到哪台 Windows 都能跑，不用安装
+- **单文件**：一个 `MyNotes-V1.1.0.exe`，拷到哪台 Windows 都能跑，不用安装
 - **完全离线**：所有前端资源（含公式、流程图、代码高亮）都打包在 exe 里，零外网请求
 - **数据是你的**：笔记就是 `notes` 目录下的 `.md` 文件，用记事本、VS Code、Obsidian 都能打开
 - **浏览器里直接编辑**：所见即所得，也支持 Markdown 原样输入
@@ -17,14 +17,14 @@
 
 ## 快速开始
 
-1. 下载 `MyNotes-V1.0.0.exe`（在 Releases 页面）
+1. 下载 `MyNotes-V1.1.0.exe`（在 Releases 页面）
 2. 放到任意文件夹，双击运行
 3. 浏览器打开 `http://127.0.0.1:8080/`
 
 首次运行会在 exe 同级自动生成：
 
 ```
-MyNotes-V1.0.0.exe
+MyNotes-V1.1.0.exe
 config.txt        ← 配置：端口、访问范围、写权限、令牌
 notes\            ← 笔记目录，附带 5 篇功能示例
 log\              ← 运行日志（满 10 MB 自动滚动）
@@ -97,21 +97,21 @@ hide=false         # 是否隐藏控制台窗口（后台运行）
 命令行参数优先级高于 `config.txt`。
 
 ```
-MyNotes-V1.0.0.exe [端口] [选项…]
+MyNotes-V1.1.0.exe [端口] [选项…]
 ```
 
 | 示例 | 说明 |
 |------|------|
-| `MyNotes-V1.0.0.exe` | 按 config.txt 运行 |
-| `MyNotes-V1.0.0.exe 8081` | 换端口 |
-| `MyNotes-V1.0.0.exe --lan` | 允许局域网访问 |
-| `MyNotes-V1.0.0.exe --lan --readonly` | 局域网只读，本机可编辑 |
-| `MyNotes-V1.0.0.exe --lan --token=abc123` | 局域网可写，需令牌 |
-| `MyNotes-V1.0.0.exe --notes D:\notes` | 指向已有笔记目录 |
-| `MyNotes-V1.0.0.exe --open` | 启动后自动打开浏览器 |
-| `MyNotes-V1.0.0.exe --no-log` | 本次不写日志 |
-| `MyNotes-V1.0.0.exe --hide` | 隐藏控制台窗口，后台运行 |
-| `MyNotes-V1.0.0.exe -h` | 查看全部参数 |
+| `MyNotes-V1.1.0.exe` | 按 config.txt 运行 |
+| `MyNotes-V1.1.0.exe 8081` | 换端口 |
+| `MyNotes-V1.1.0.exe --lan` | 允许局域网访问 |
+| `MyNotes-V1.1.0.exe --lan --readonly` | 局域网只读，本机可编辑 |
+| `MyNotes-V1.1.0.exe --lan --token=abc123` | 局域网可写，需令牌 |
+| `MyNotes-V1.1.0.exe --notes D:\notes` | 指向已有笔记目录 |
+| `MyNotes-V1.1.0.exe --open` | 启动后自动打开浏览器 |
+| `MyNotes-V1.1.0.exe --no-log` | 本次不写日志 |
+| `MyNotes-V1.1.0.exe --hide` | 隐藏控制台窗口，后台运行 |
+| `MyNotes-V1.1.0.exe -h` | 查看全部参数 |
 
 停止服务：在窗口按 `Q` 或 `Esc`，或按 `Ctrl + C`。
 
@@ -125,6 +125,20 @@ MyNotes-V1.0.0.exe [端口] [选项…]
 
 > 这两个按钮**只有从 `127.0.0.1` 打开页面时才显示**，
 > 服务端也会再校验一次来源，局域网访客看不到也调不通。
+
+## 权限与界面显示的对应关系
+
+界面会按当前来源的实际权限自动调整：
+
+| 当前来源 | 「编辑」「新建笔记」 | 「重启」「停止」 | 顶部标识 |
+|---------|------------------|---------------|---------|
+| 本机 + 可写 | 显示 | 显示 | `📁 本地文件` |
+| 本机 + 令牌模式 | 显示 | 显示 | `🔒 需令牌` → 输入后变 `🔑 清除令牌` |
+| 局域网 + `readonly` | **隐藏** | 隐藏 | `🔒 只读` |
+| 局域网 + `readonly-all` | **隐藏** | 隐藏 | `🔒 只读` |
+| 局域网 + `--token` | 显示（保存需令牌） | 隐藏 | `🔒 需令牌` |
+
+结论：**没有写权限的来源根本看不到编辑和新建按钮**，不用点了才被拒绝。
 
 ## 笔记格式
 
@@ -182,7 +196,7 @@ MyNotes/
 build.bat
 ```
 
-产物：`dist\MyNotes-V1.0.0.exe`
+产物：`dist\MyNotes-V1.1.0.exe`
 
 版本号来自 `src/AssemblyInfo.cs`，改完重新打包，文件名和 exe 版本信息会一起更新。
 也可以临时指定：`build.bat -Version 1.1.0`。
@@ -195,6 +209,17 @@ build.bat
 cd httpd_server
 server.bat
 ```
+
+## 版本管理
+
+当前版本 **1.1.0**，改动记录见 [CHANGELOG.md](CHANGELOG.md)。
+
+发版步骤：
+
+1. 改 `src/AssemblyInfo.cs` 里的 `AssemblyVersion`（如 `1.2.0.0`）
+2. 在 `CHANGELOG.md` 顶部加一节
+3. 运行 `build.bat`，产物自动变成 `dist\MyNotes-V1.2.0.exe`
+4. 把 exe 上传到 GitHub Releases
 
 ## 兼容性
 
@@ -225,7 +250,7 @@ server.bat
 ## 常见问题
 
 **页面打不开 / 白屏**
-程序窗口没启动或被关了；端口被占用就换一个：`MyNotes-V1.0.0.exe 8081`。
+程序窗口没启动或被关了；端口被占用就换一个：`MyNotes-V1.1.0.exe 8081`。
 页面加载失败时会直接显示原因和「重试」按钮。
 
 **保存报「局域网只读模式」**

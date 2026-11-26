@@ -498,7 +498,9 @@
         metaHtml += '<span>更新于 ' + escapeHtml(note.updateTime) + '</span>';
         metaHtml += '</div>';
         if (KB.mode === 'api' && note.path) {
-            metaHtml += '<button class="article-edit-btn" id="btn-edit-note" title="编辑这篇笔记">✏️ 编辑</button>';
+            if (KB.canWrite()) {
+                metaHtml += '<button class="article-edit-btn" id="btn-edit-note" title="编辑这篇笔记">✏️ 编辑</button>';
+            }
         }
         if (note.tags && note.tags.length > 0) {
             metaHtml += '<div class="article-tags">';
@@ -1190,6 +1192,7 @@
                 }
                 if (!confirm('清除这个浏览器记住的写令牌？\n下次保存时需要重新输入。')) return;
                 KB.forgetToken();
+                updateModeBadge();
                 showNotification('已清除写令牌，下次保存会重新询问');
             });
         }
@@ -1392,13 +1395,30 @@
         if (!el) return;
         var locked = !!(KB.meta && KB.meta.tokenRequired);
         if (KB.mode === 'api') {
-            el.textContent = locked ? '📁 磁盘文件 🔒' : '📁 磁盘文件';
-            el.title = locked
-                ? '服务器启用了写令牌。当前浏览器会话已记住令牌，点这里可以清除（关掉标签页也会自动失效）。'
-                : '已连接本地服务：笔记来自 notes/*.md，可直接编辑并保存回磁盘';
-            el.className = 'mode-badge mode-badge-live' + (locked ? ' mode-badge-locked' : '');
-            el.style.cursor = locked ? 'pointer' : '';
-            if (DOM.newNoteBtn) DOM.newNoteBtn.disabled = false;
+            var hasToken = !!(locked && sessionStorage.getItem('kb-token'));
+            if (locked && hasToken) {
+                // 令牌模式下直接把徽章做成「清除令牌」按钮
+                el.textContent = '🔑 清除令牌';
+                el.title = '当前浏览器已记住写令牌，点这里清除（关闭标签页也会自动失效）';
+                el.className = 'mode-badge mode-badge-locked';
+                el.style.cursor = 'pointer';
+            } else if (locked) {
+                el.textContent = '🔒 需令牌';
+                el.title = '服务器启用了写令牌，保存时需要输入';
+                el.className = 'mode-badge mode-badge-locked';
+                el.style.cursor = '';
+            } else if (!KB.canWrite()) {
+                el.textContent = '🔒 只读';
+                el.title = '当前来源是只读的（局域网只读模式），不能编辑或新建';
+                el.className = 'mode-badge mode-badge-locked';
+                el.style.cursor = '';
+            } else {
+                el.textContent = '📁 本地文件';
+                el.title = '已连接本地服务：笔记来自 notes/*.md，可直接编辑并保存回磁盘';
+                el.className = 'mode-badge mode-badge-live';
+                el.style.cursor = '';
+            }
+            if (DOM.newNoteBtn) DOM.newNoteBtn.disabled = !KB.canWrite();
         } else {
             el.textContent = '📦 内嵌只读';
             el.title = '未连接本地服务：使用 data.js 内嵌数据（只读）';
@@ -1407,6 +1427,9 @@
             if (DOM.newNoteBtn) DOM.newNoteBtn.disabled = true;
         }
 
+        // 没有写权限的来源不显示「新建笔记」
+        if (DOM.newNoteBtn) DOM.newNoteBtn.style.display = KB.canWrite() ? 'inline-block' : 'none';
+
         // 重启 / 停止只对本机开放（服务端也会再校验一次来源）
         var showCtl = !!(KB.mode === 'api' && KB.meta && KB.meta.localClient);
         if (DOM.btnRestart) DOM.btnRestart.style.display = showCtl ? 'inline-block' : 'none';
@@ -1414,8 +1437,8 @@
     }
 
     function openEditor(note) {
-        if (KB.mode !== 'api' || !note.path) {
-            showNotification('当前是内嵌只读模式，无法编辑');
+        if (KB.mode !== 'api' || !note.path || !KB.canWrite()) {
+            showNotification(KB.mode === 'api' ? '当前为只读模式，无法编辑' : '当前是内嵌只读模式，无法编辑');
             return;
         }
         populateCategoryList();
@@ -1443,8 +1466,8 @@
 
     /* 新建笔记：分类可以直接输入一个新名字，即等于「新增分类」 */
     function openNewEditor() {
-        if (KB.mode !== 'api') {
-            showNotification('当前是内嵌只读模式，无法新建。请先启动 server.bat');
+        if (!KB.canWrite()) {
+            showNotification(KB.mode === 'api' ? '当前为只读模式，无法新建' : '当前是内嵌只读模式，无法新建');
             return;
         }
         populateCategoryList();
@@ -1565,6 +1588,7 @@
                 renderTagFilter();
                 updateNoteCount();
                 populateCategoryList();
+                updateModeBadge();
                 closeEditor();
                 var created = KB.notes.find(function (n) { return n.id === newNote.id; });
                 if (created) openNote(created);
@@ -1600,6 +1624,7 @@
             renderTree();
             renderTagFilter();
             updateNoteCount();
+            updateModeBadge();   // 保存可能刚刚记住了令牌，徽章要跟着变
             openNote(target);
             showNotification('✓ 已保存到磁盘：' + target.path);
         } catch (e) {

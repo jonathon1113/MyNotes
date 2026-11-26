@@ -904,11 +904,14 @@ namespace MyNotes
 
             if (path == "/api/meta" && method == "GET")
             {
+                // canWrite：当前这个来源能不能写（只读模式对局域网生效时，本机仍可写）
+                bool canWrite = !IsFullReadOnly() && !(IsRemoteReadOnly() && !isLocal);
                 StringBuilder sb = new StringBuilder();
                 sb.Append("{\"tokenRequired\":").Append(Cfg.Token.Length > 0 ? "true" : "false");
                 sb.Append(",\"readOnlyAll\":").Append(IsFullReadOnly() ? "true" : "false");
                 sb.Append(",\"lan\":").Append(Cfg.Bind == "lan" ? "true" : "false");
                 sb.Append(",\"localClient\":").Append(isLocal ? "true" : "false");
+                sb.Append(",\"canWrite\":").Append(canWrite ? "true" : "false");
                 sb.Append("}");
                 return Send(ns, 200, "OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(sb.ToString()));
             }

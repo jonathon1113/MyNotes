@@ -151,6 +151,13 @@ const KB = {
         return h;
     },
 
+    /* 当前来源是否具备写权限（只读模式下局域网访客看不到编辑入口） */
+    canWrite() {
+        if (this.mode !== 'api') return false;
+        if (!this.meta) return true;            // 老版本服务端没有该字段，按可写处理
+        return this.meta.canWrite !== false;
+    },
+
     rememberToken(t) {
         this.token = t;
         try { sessionStorage.setItem('kb-token', t); } catch (e) { }
