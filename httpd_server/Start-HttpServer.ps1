@@ -361,6 +361,13 @@ function Save-NoteFile {
 $lanIPs = @()
 if ($Lan) { $lanIPs = @(Get-LocalIPv4Addresses) }
 
+# 提权启动时窗口常常开在后台，Windows 不会重绘，表现为"横幅不显示，
+# 按一下回车才出来"。让本进程（此时已是管理员）把自己的窗口切到前台。
+try {
+    Add-Type -AssemblyName Microsoft.VisualBasic -ErrorAction SilentlyContinue
+    [Microsoft.VisualBasic.Interaction]::AppActivate($PID) | Out-Null
+} catch { }
+
 $prefixes = @()
 if ($Lan -and $lanIPs.Count -gt 0) {
     foreach ($ip in $lanIPs) { $prefixes += "http://${ip}:$Port/" }
@@ -405,6 +412,19 @@ Write-Host "--------------------------------------------------------------" -For
 Write-Host "  停止服务：按 Q 或 Esc（Ctrl+C 也可以，之后按 Y 确认）" -ForegroundColor White
 Write-Host "==============================================================" -ForegroundColor Cyan
 Write-Host ""
+
+# 强制刷一次控制台，避免文字停在缓冲区里不显示
+try { [Console]::Out.Flush() } catch { }
+try {
+    # 提权窗口启动时 Windows 可能推迟绘制，文字要等下一次输入才出现。
+    # 让窗口失效并立即重绘，可以把内容直接画出来。
+    Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern bool InvalidateRect(System.IntPtr h, System.IntPtr r, bool e); [DllImport("user32.dll")] public static extern bool UpdateWindow(System.IntPtr h); [DllImport("kernel32.dll")] public static extern System.IntPtr GetConsoleWindow();' -Name 'KbRepaint' -Namespace 'KbRepaint' -ErrorAction SilentlyContinue
+    $hwnd = [KbRepaint.KbRepaint]::GetConsoleWindow()
+    if ($hwnd -ne [System.IntPtr]::Zero) {
+        [void][KbRepaint.KbRepaint]::InvalidateRect($hwnd, [System.IntPtr]::Zero, $true)
+        [void][KbRepaint.KbRepaint]::UpdateWindow($hwnd)
+    }
+} catch { }
 
 $listener = New-Object System.Net.HttpListener
 foreach ($p in $prefixes) {
