@@ -11,6 +11,29 @@
 
 ---
 
+## 1.6.0
+
+### 修复
+
+- **彻底消除隐藏控制台后残留的任务栏窗口**
+  - 打包目标由控制台子系统 `/target:exe` 改为 GUI 子系统 `/target:winexe`
+  - 默认启动时不再创建控制台、conhost 或 Windows Terminal 窗口，任务栏也不会留下项目
+  - 之前 `hide=true` 只能让窗口“看起来消失”，是因为 Windows Terminal 的可见窗口
+    不属于 `GetConsoleWindow()` 返回的隐藏 conhost
+
+### 新增
+
+- **`--console` 调试模式**：需要查看启动信息时显式创建/附加控制台
+- **`--no-console`**：强制后台无窗口，覆盖配置中的 `console=true`
+- `config.txt` 新增 `console=false`；`hide` 保留为旧版兼容项
+- 无控制台启动失败（例如端口被占用）时使用错误弹窗提示，不再静默退出
+
+### 文档
+
+- README 更新为当前版本号，补充无窗口启动、`--console` / `--no-console` 说明
+
+---
+
 ## 1.5.0
 
 ### 新增

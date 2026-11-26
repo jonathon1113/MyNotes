@@ -26,6 +26,7 @@ namespace MyNotes
         public string NotesOverride = "";   // 可选：指向别处的笔记目录
         public bool Log = true;             // 是否写日志
         public bool Hide = false;           // 无控制台窗口运行
+        public bool Console = false;      // 是否附加控制台窗口（默认完全无窗口）
         public string Allow = "";           // 局域网访问白名单（IP 或 CIDR，逗号分隔）
     }
 
@@ -50,28 +51,34 @@ namespace MyNotes
             new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
         private static readonly Dictionary<string, string> AssetETag =
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private static bool ConsoleReady = false;
         private static volatile bool Stopping = false;
         private static volatile bool RestartRequested = false;
         private static string[] OriginalArgs = new string[0];
         private static TcpListener Listener = null;
 
-        [DllImport("kernel32.dll")]
-        private static extern IntPtr GetConsoleWindow();
-        [DllImport("user32.dll")]
-        private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
-        [DllImport("user32.dll")]
-        private static extern bool IsWindowVisible(IntPtr hWnd);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool AttachConsole(int dwProcessId);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool AllocConsole();
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int MessageBoxW(IntPtr hWnd, string text, string caption, uint type);
 
         private static int Main(string[] args)
         {
             try { Console.OutputEncoding = new UTF8Encoding(false); } catch { }
-            try { Console.Title = "本地知识库"; } catch { }
 
             ExeDir = ResolveExeDir();
             NotesDir = Path.Combine(ExeDir, "notes");
             ImageDir = Path.Combine(ExeDir, "image");
 
-            if (HasFlag(args, "-h") || HasFlag(args, "--help")) { ShowHelp(); return 0; }
+            if (HasFlag(args, "-h") || HasFlag(args, "--help"))
+            {
+                // 从 cmd 运行时附着到父控制台；双击运行时用说明弹窗，避免无反馈。
+                InitConsole(false);
+                ShowHelp();
+                return 0;
+            }
 
             try
             {
@@ -81,6 +88,8 @@ namespace MyNotes
                 // 但 --config 必须最先处理，才能读对文件。
                 PreScanConfigPath(args);
                 LoadConfigFile();
+                // GUI 子系统程序默认完全没有控制台；只有用户明确要求时才创建。
+                InitConsole(ShouldShowConsole(args));
                 ParseArgs(args);
                 ApplyNotesDir();
                 LoadAssets();
@@ -91,9 +100,7 @@ namespace MyNotes
             }
             catch (Exception ex)
             {
-                Console.WriteLine();
-                WriteColor("  启动失败：" + ex.Message, ConsoleColor.Red);
-                Console.WriteLine();
+                ReportError("启动失败：" + ex.Message);
                 return 1;
             }
         }
@@ -148,6 +155,7 @@ namespace MyNotes
 
         private static void WriteColor(string text, ConsoleColor color)
         {
+            if (!ConsoleReady) return;
             ConsoleColor old = Console.ForegroundColor;
             try { Console.ForegroundColor = color; } catch { }
             Console.WriteLine(text);
@@ -164,6 +172,11 @@ namespace MyNotes
 
         private static void ShowHelp()
         {
+            if (!ConsoleReady)
+            {
+                ReportInfo(PlainHelpText(), "本地知识库 - 帮助");
+                return;
+            }
             string exe = ExeDisplayName();
             // 列宽按最长的那条示例算，避免 exe 名字变长后把说明挤掉
             string[] samples = new string[] {
@@ -205,7 +218,9 @@ namespace MyNotes
             Console.WriteLine("    --allow=ip[,ip/24] 局域网白名单（本机始终可访问）");
             Console.WriteLine("    --notes path      指定笔记目录（默认 exe 同级 notes）");
             Console.WriteLine("    --log / --no-log  是否写日志（默认写，日志在 log 目录）");
-            Console.WriteLine("    --hide            隐藏控制台窗口，后台运行（也可用 config 里 hide=true）");
+            Console.WriteLine("    --console         显示控制台窗口（调试用）");
+            Console.WriteLine("    --no-console      强制不显示控制台窗口");
+            Console.WriteLine("    --hide            旧版兼容：保持后台无窗口运行");
             Console.WriteLine("    --open            启动后自动打开浏览器");
             Console.WriteLine("    --config path     使用指定的配置文件");
             Console.WriteLine("    -h, --help        显示本帮助");
@@ -220,11 +235,40 @@ namespace MyNotes
             Console.WriteLine();
             WriteColor("  停止服务", ConsoleColor.White);
             Console.WriteLine("    在窗口按 Q 或 Esc，或按 Ctrl+C。");
-            Console.WriteLine("    隐藏控制台后，可用网页右上角的「重启 / 停止」按钮（仅本机可见）。");
+            Console.WriteLine("    无窗口运行时，可用网页右上角的「重启 / 停止」按钮（仅本机可见）。");
             Console.WriteLine();
         }
 
-        /* 帮助里显示的应该是真实文件名，而不是写死的 KB.exe */
+        /* 帮助里显示真实文件名，而不是写死的程序名 */
+        private static string PlainHelpText()
+        {
+            string exe = ExeDisplayName();
+            StringBuilder sb = new StringBuilder();
+            sb.AppendLine("用法:");
+            sb.AppendLine("  " + exe + " [端口] [选项...]");
+            sb.AppendLine();
+            sb.AppendLine("常用:");
+            sb.AppendLine("  " + exe + "                    按 config.txt 运行（无窗口）");
+            sb.AppendLine("  " + exe + " 8081               换端口");
+            sb.AppendLine("  " + exe + " --console          显示控制台窗口（调试用）");
+            sb.AppendLine("  " + exe + " --no-console       强制后台无窗口");
+            sb.AppendLine("  " + exe + " --lan              允许局域网访问");
+            sb.AppendLine("  " + exe + " --lan --readonly   局域网只读，本机可编辑");
+            sb.AppendLine("  " + exe + " --lan --allow=192.168.1.0/24  限制网段");
+            sb.AppendLine("  " + exe + " --open             启动后自动打开浏览器");
+            sb.AppendLine();
+            sb.AppendLine("其它选项:");
+            sb.AppendLine("  --token=xxx        写接口令牌");
+            sb.AppendLine("  --notes path       指定笔记目录");
+            sb.AppendLine("  --config path      指定配置文件");
+            sb.AppendLine("  --no-log           本次不写日志");
+            sb.AppendLine("  --hide             旧版兼容：后台无窗口");
+            sb.AppendLine();
+            sb.AppendLine("停止服务：网页右上角「停止」按钮（仅 127.0.0.1 可见）");
+            sb.Append("         或任务管理器结束进程");
+            return sb.ToString();
+        }
+
         private static string ExeDisplayName()
         {
             try
@@ -262,6 +306,8 @@ namespace MyNotes
                 if (a.Equals("--noopen", StringComparison.OrdinalIgnoreCase)) { Cfg.Open = false; continue; }
                 if (a.Equals("--log", StringComparison.OrdinalIgnoreCase)) { Cfg.Log = true; continue; }
                 if (a.Equals("--no-log", StringComparison.OrdinalIgnoreCase)) { Cfg.Log = false; continue; }
+                if (a.Equals("--console", StringComparison.OrdinalIgnoreCase)) { Cfg.Console = true; continue; }
+                if (a.Equals("--no-console", StringComparison.OrdinalIgnoreCase)) { Cfg.Console = false; continue; }
                 if (a.Equals("--hide", StringComparison.OrdinalIgnoreCase) ||
                     a.Equals("--silent", StringComparison.OrdinalIgnoreCase) ||
                     a.Equals("--background", StringComparison.OrdinalIgnoreCase)) { Cfg.Hide = true; continue; }
@@ -320,8 +366,8 @@ namespace MyNotes
                 int num;
                 if (positional == 0 && int.TryParse(a, out num)) { Cfg.Port = num; positional++; continue; }
 
-                WriteColor("  未知参数: " + a, ConsoleColor.Yellow);
-                WriteColor("  用 " + ExeDisplayName() + " --help 查看用法", ConsoleColor.Yellow);
+                ReportError("未知参数: " + a + Environment.NewLine +
+                            "用 " + ExeDisplayName() + " --help 查看用法");
                 Environment.Exit(1);
             }
         }
@@ -357,6 +403,7 @@ namespace MyNotes
                 else if (key == "notes") { Cfg.NotesOverride = val; }
                 else if (key == "log") { Cfg.Log = ParseBool(val); }
                 else if (key == "hide") { Cfg.Hide = ParseBool(val); }
+                else if (key == "console") { Cfg.Console = ParseBool(val); }
                 else if (key == "allow") { Cfg.Allow = val; }
             }
         }
@@ -418,8 +465,11 @@ namespace MyNotes
             sb.AppendLine("# 单个日志满 10 MB 会自动滚动（mynotes.log -> mynotes-2.log）");
             sb.AppendLine("log=true");
             sb.AppendLine();
-            sb.AppendLine("# 是否隐藏控制台窗口（后台运行）：true / false");
-            sb.AppendLine("# 隐藏后通过网页右上角的「重启 / 停止」按钮操作");
+            sb.AppendLine("# 是否显示控制台窗口（默认 false：完全无窗口，不占任务栏）");
+            sb.AppendLine("# 调试时可改为 true，或启动时加 --console");
+            sb.AppendLine("console=false");
+            sb.AppendLine();
+            sb.AppendLine("# 旧版兼容项：true 表示保持后台无窗口；默认已经是无窗口");
             sb.AppendLine("hide=false");
             sb.AppendLine();
             sb.AppendLine("# 局域网访问白名单（只在 bind=lan 时生效；留空表示不限）");
@@ -743,12 +793,15 @@ namespace MyNotes
         private static int RunServer()
         {
             // Ctrl+C 只注册一次（重启时不要重复挂）
-            ConsoleCancelEventHandler cancelHandler = delegate(object sender, ConsoleCancelEventArgs e)
+            if (ConsoleReady)
             {
-                e.Cancel = true;
-                Stopping = true;
-            };
-            Console.CancelKeyPress += cancelHandler;
+                ConsoleCancelEventHandler cancelHandler = delegate(object sender, ConsoleCancelEventArgs e)
+                {
+                    e.Cancel = true;
+                    Stopping = true;
+                };
+                Console.CancelKeyPress += cancelHandler;
+            }
 
             bool firstRun = true;
             while (true)
@@ -762,18 +815,8 @@ namespace MyNotes
                 if (!TryStartListener(addr, !firstRun)) return 1;
                 firstRun = false;
 
-                if (Cfg.Hide)
-                {
-                    // 先隐藏再打印，减少窗口闪现；
-                    // 部分环境（Windows Terminal 等）会把窗口重新显示，交给看门狗压住
-                    HideConsoleWindow();
-                    StartHideWatchdog();
-                    Log.Info("已隐藏控制台窗口（后台运行）");
-                }
-
                 PrintBanner();
                 Log.Info("服务已启动 http://127.0.0.1:" + Cfg.Port + "/  监听=" + addr.ToString());
-
 
                 if (Cfg.Open) TryOpenBrowser();
 
@@ -783,16 +826,19 @@ namespace MyNotes
 
                 while (!Stopping)
                 {
-                    try
+                    if (ConsoleReady)
                     {
-                        if (Console.KeyAvailable)
+                        try
                         {
-                            ConsoleKeyInfo k = Console.ReadKey(true);
-                            if (k.Key == ConsoleKey.Q || k.Key == ConsoleKey.Escape) Stopping = true;
+                            if (Console.KeyAvailable)
+                            {
+                                ConsoleKeyInfo k = Console.ReadKey(true);
+                                if (k.Key == ConsoleKey.Q || k.Key == ConsoleKey.Escape) Stopping = true;
+                            }
                         }
+                        catch { }
                     }
-                    catch { Thread.Sleep(150); }
-                    Thread.Sleep(100);
+                    Thread.Sleep(120);
                 }
 
                 try { Listener.Stop(); } catch { }
@@ -800,14 +846,12 @@ namespace MyNotes
 
                 if (RestartRequested)
                 {
-                    Console.WriteLine();
                     WriteColor("  正在重启…", ConsoleColor.Yellow);
                     Log.Info("==== 重启 ====");
                     ReloadConfig();
                     continue;
                 }
 
-                Console.WriteLine();
                 WriteColor("  已停止。", ConsoleColor.Green);
                 Log.Info("==== 停止 ====");
                 return 0;
@@ -832,8 +876,9 @@ namespace MyNotes
                     if (i < attempts - 1) Thread.Sleep(200);
                 }
             }
-            WriteColor("  无法监听端口 " + Cfg.Port + "：" + last.Message, ConsoleColor.Red);
-            WriteColor("  端口可能被占用，换一个试试：" + ExeDisplayName() + " 8081", ConsoleColor.Yellow);
+            string message = "无法监听端口 " + Cfg.Port + "：" + last.Message + Environment.NewLine +
+                             "端口可能被占用，换一个试试：" + ExeDisplayName() + " 8081";
+            ReportError(message);
             Log.Error("监听端口失败 " + Cfg.Port + " : " + last.Message);
             return false;
         }
@@ -868,6 +913,7 @@ namespace MyNotes
             Cfg.NotesOverride = "";
             Cfg.Log = true;
             Cfg.Hide = false;
+            Cfg.Console = false;
         }
 
         private static void AcceptLoop()
@@ -1578,6 +1624,7 @@ namespace MyNotes
 
         private static void PrintBanner()
         {
+            if (!ConsoleReady) return;
             Console.WriteLine();
             WriteColor("==============================================================", ConsoleColor.Cyan);
             WriteColor("  本地知识库", ConsoleColor.Green);
@@ -1625,33 +1672,66 @@ namespace MyNotes
             catch { }
         }
 
-        /* 隐藏控制台窗口：进程继续在后台跑，通过网页按钮控制 */
-        private static void HideConsoleWindow()
+        /* GUI 子系统程序默认完全没有控制台；只有用户明确要求时才添加。 */
+        private static bool ShouldShowConsole(string[] args)
         {
-            try
-            {
-                IntPtr h = GetConsoleWindow();
-                if (h != IntPtr.Zero) ShowWindow(h, 0); // SW_HIDE
-            }
-            catch { }
+            if (HasFlag(args, "--no-console")) return false;
+            if (HasFlag(args, "--console")) return true;
+            return Cfg.Console && !Cfg.Hide;
         }
 
-        /* 部分环境（Windows Terminal / 新版控制台宿主）会把隐藏的窗口重新显示，
-           启动后几秒内持续压住，确保真正看不到控制台 */
-        private static void StartHideWatchdog()
+        private static void InitConsole(bool allowAlloc)
         {
-            Thread t = new Thread(delegate()
+            bool attached = false;
+            try
             {
-                IntPtr h = GetConsoleWindow();
-                if (h == IntPtr.Zero) return;
-                for (int i = 0; i < 40; i++)
+                attached = AttachConsole(-1);
+            }
+            catch { }
+
+            if (!attached)
+            {
+                if (!allowAlloc) return;
+                try
                 {
-                    try { if (IsWindowVisible(h)) ShowWindow(h, 0); } catch { }
-                    Thread.Sleep(75);
+                    if (!AllocConsole()) return;
                 }
-            });
-            t.IsBackground = true;
-            t.Start();
+                catch { return; }
+            }
+
+            try
+            {
+                StreamWriter so = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false));
+                so.AutoFlush = true;
+                Console.SetOut(so);
+                StreamWriter se = new StreamWriter(Console.OpenStandardError(), new UTF8Encoding(false));
+                se.AutoFlush = true;
+                Console.SetError(se);
+                ConsoleReady = true;
+                try { Console.Title = "本地知识库"; } catch { }
+            }
+            catch { ConsoleReady = false; }
+        }
+
+        /* 没有控制台时用弹窗报错，避免双击后“什么都没发生” */
+        private static void ReportError(string message)
+        {
+            if (ConsoleReady)
+            {
+                WriteColor("  " + message, ConsoleColor.Red);
+                return;
+            }
+            try { MessageBoxW(IntPtr.Zero, message, "本地知识库 - 错误", 0x10); } catch { }
+        }
+
+        private static void ReportInfo(string message, string caption)
+        {
+            if (ConsoleReady)
+            {
+                Console.WriteLine(message);
+                return;
+            }
+            try { MessageBoxW(IntPtr.Zero, message, caption, 0x40); } catch { }
         }
 
         private static string VersionText()
@@ -1701,8 +1781,8 @@ namespace MyNotes
     }
 
     /* =========================================================
-       日志：写到 exe 同级 log\kb.log
-       单个文件满 10 MB 自动滚动：kb.log -> kb-2.log，然后新建 kb.log
+       日志：写到 exe 同级 log\mynotes.log
+       单个文件满 10 MB 自动滚动：mynotes.log -> mynotes-2.log，然后新建 mynotes.log
        ========================================================= */
     internal static class Log
     {

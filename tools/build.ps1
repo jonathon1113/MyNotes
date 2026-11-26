@@ -1,11 +1,11 @@
 ﻿<#
 .SYNOPSIS
-    把本地知识库打包成单文件 KB.exe
+    把本地知识库打包成单文件 MyNotes-V<版本>.exe
 
 .DESCRIPTION
     1. 把 html_note2 的前端文件（不含 data.js / notes）压成 assets.zip
     2. 用 Windows 自带的 csc.exe 编译 src\KB.cs，并把 assets.zip 作为资源嵌入
-    3. 输出到 dist\KB.exe
+    3. 输出到 dist\MyNotes-V<版本>.exe
 
     不使用 dotnet SDK，也不需要联网。
 #>
@@ -88,7 +88,7 @@ if (Test-Path $ZipPath) { Remove-Item $ZipPath -Force }
 $zipKb = [math]::Round((Get-Item $ZipPath).Length / 1KB)
 Write-Host ("        => assets.zip  " + $zipKb + " KB")
 
-Write-Host '  [2/3] 编译 KB.exe' -ForegroundColor Cyan
+Write-Host '  [2/3] 编译 MyNotes.exe' -ForegroundColor Cyan
 $iconPath = Join-Path $Root 'assets\app.ico'
 if (-not (Test-Path -LiteralPath $iconPath)) {
     Write-Host '        未找到图标，正在生成…' -ForegroundColor Yellow
@@ -110,7 +110,7 @@ $refs = @(
 
 $cscArgs = @(
     '/nologo',
-    '/target:exe',
+    '/target:winexe',
     '/platform:anycpu',
     '/optimize+',
     '/langversion:5',
