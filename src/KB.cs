@@ -218,7 +218,7 @@ namespace MyNotes
             Console.WriteLine("    --allow=ip[,ip/24] 局域网白名单（本机始终可访问）");
             Console.WriteLine("    --notes path      指定笔记目录（默认 exe 同级 notes）");
             Console.WriteLine("    --log / --no-log  是否写日志（默认写，日志在 log 目录）");
-            Console.WriteLine("    --console         显示控制台窗口（调试用）");
+            Console.WriteLine("    --console         显示控制台窗口，并实时输出日志（调试用）");
             Console.WriteLine("    --no-console      强制不显示控制台窗口");
             Console.WriteLine("    --hide            旧版兼容：保持后台无窗口运行");
             Console.WriteLine("    --open            启动后自动打开浏览器");
@@ -250,7 +250,7 @@ namespace MyNotes
             sb.AppendLine("常用:");
             sb.AppendLine("  " + exe + "                    按 config.txt 运行（无窗口）");
             sb.AppendLine("  " + exe + " 8081               换端口");
-            sb.AppendLine("  " + exe + " --console          显示控制台窗口（调试用）");
+            sb.AppendLine("  " + exe + " --console          显示控制台并实时输出日志（调试用）");
             sb.AppendLine("  " + exe + " --no-console       强制后台无窗口");
             sb.AppendLine("  " + exe + " --lan              允许局域网访问");
             sb.AppendLine("  " + exe + " --lan --readonly   局域网只读，本机可编辑");
@@ -465,7 +465,7 @@ namespace MyNotes
             sb.AppendLine("# 单个日志满 10 MB 会自动滚动（mynotes.log -> mynotes-2.log）");
             sb.AppendLine("log=true");
             sb.AppendLine();
-            sb.AppendLine("# 是否显示控制台窗口（默认 false：完全无窗口，不占任务栏）");
+            sb.AppendLine("# 是否显示控制台窗口，并同步输出日志（默认 false：完全无窗口，不占任务栏）");
             sb.AppendLine("# 调试时可改为 true，或启动时加 --console");
             sb.AppendLine("console=false");
             sb.AppendLine();
@@ -1712,9 +1712,14 @@ namespace MyNotes
                 se.AutoFlush = true;
                 Console.SetError(se);
                 ConsoleReady = true;
+                Log.EchoToConsole = true;
                 try { Console.Title = "本地知识库"; } catch { }
             }
-            catch { ConsoleReady = false; }
+            catch
+            {
+                ConsoleReady = false;
+                Log.EchoToConsole = false;
+            }
         }
 
         private static Encoding GetConsoleEncoding()
@@ -1805,6 +1810,7 @@ namespace MyNotes
         private const long MaxBytes = 10L * 1024 * 1024;
         private static readonly object Sync = new object();
         private static bool Enabled = false;
+        internal static bool EchoToConsole = false;
         private static string CurrentPath = "";
         private static string RotatedPath = "";
         private static long CurrentSize = 0;
@@ -1833,19 +1839,26 @@ namespace MyNotes
 
         private static void Write(string level, string msg)
         {
-            if (!Enabled) return;
+            if (!Enabled && !EchoToConsole) return;
             lock (Sync)
             {
+                string line = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture)
+                            + " [" + level + "] " + msg;
                 try
                 {
-                    string line = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture)
-                                + " [" + level + "] " + msg + Environment.NewLine;
-                    byte[] bytes = new UTF8Encoding(false).GetBytes(line);
-                    RotateIfNeeded(bytes.Length);
-                    File.AppendAllText(CurrentPath, line, new UTF8Encoding(false));
-                    CurrentSize += bytes.Length;
+                    if (Enabled)
+                    {
+                        byte[] bytes = new UTF8Encoding(false).GetBytes(line + Environment.NewLine);
+                        RotateIfNeeded(bytes.Length);
+                        File.AppendAllText(CurrentPath, line + Environment.NewLine, new UTF8Encoding(false));
+                        CurrentSize += bytes.Length;
+                    }
                 }
                 catch { }
+                if (EchoToConsole)
+                {
+                    try { Console.WriteLine(line); } catch { }
+                }
             }
         }
 
