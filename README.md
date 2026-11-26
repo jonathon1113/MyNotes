@@ -7,7 +7,8 @@ cd httpd_server
 server.bat
 ```
 
-浏览器自动打开 `http://127.0.0.1:8080/`。
+然后在浏览器打开 `http://127.0.0.1:8080/`（默认不会自动弹出浏览器；
+需要自动打开就加 `--open`）。
 
 ---
 
@@ -58,12 +59,13 @@ MyNotes/
 ## 服务器参数
 
 ```bat
-server.bat [端口] [目录] [--lan] [--readonly] [--token=xxx] [--noopen]
+server.bat [端口] [目录] [--lan] [--readonly] [--token=xxx] [--open]
 ```
 
 | 组合 | 效果 |
 |---|---|
-| `server.bat` | 本机 8080，可读写（默认） |
+| `server.bat` | 本机 8080，可读写（默认，不自动开浏览器） |
+| `server.bat --open` | 同上，并自动打开浏览器 |
 | `server.bat --lan --readonly` | 局域网只读，适合投屏或分享给别人看 |
 | `server.bat --lan --token=abc123` | 局域网可写，需令牌 |
 | `server.bat 8081` | 换端口 |

@@ -5,12 +5,12 @@ setlocal EnableDelayedExpansion
 
 rem ============================================================
 rem  用法:
-rem    server.bat [端口] [目录] [--lan] [--readonly] [--token=xxx] [--noopen]
+rem    server.bat [端口] [目录] [--lan] [--readonly] [--token=xxx] [--open]
 rem
 rem    --lan       允许局域网访问（默认仅本机 127.0.0.1）
 rem    --readonly  只读模式，禁用保存接口
 rem    --token=xxx 写接口需要令牌（配合前端 X-KB-Token）
-rem    --noopen    启动后不自动打开浏览器
+rem    --open      启动后自动打开浏览器（默认不打开）
 rem ============================================================
 
 set "PORT=8080"
@@ -18,7 +18,8 @@ set "DIRECTORY=..\html_note2"
 set "LAN="
 set "READONLY="
 set "TOKEN="
-set "OPEN=1"
+rem  默认不自动打开浏览器（--open 可开启）
+set "OPEN=0"
 set "ARGN=0"
 
 :parse
@@ -27,6 +28,7 @@ if /i "%~1"=="--lan"        set "LAN=1"      & shift & goto parse
 if /i "%~1"=="--readonly"  set "READONLY=1" & shift & goto parse
 if /i "%~1"=="--ro"        set "READONLY=1" & shift & goto parse
 if /i "%~1"=="--noopen"    set "OPEN=0"     & shift & goto parse
+if /i "%~1"=="--open"      set "OPEN=1"     & shift & goto parse
 if /i "%~1"=="--help"      goto usage
 if /i "%~1"=="-h"          goto usage
 if /i "%~1:~0,8"=="--token=" set "TOKEN=%~1:~8" & shift & goto parse
@@ -94,7 +96,7 @@ exit /b
 
 :usage
 echo.
-echo  用法: server.bat [端口] [目录] [--lan] [--readonly] [--token=xxx] [--noopen]
+echo  用法: server.bat [端口] [目录] [--lan] [--readonly] [--token=xxx] [--open]
 echo.
 echo    server.bat                       本机 8080，可读写
 echo    server.bat 8081                  本机 8081
@@ -102,6 +104,7 @@ echo    server.bat 8080 ..\html_note2    指定目录
 echo    server.bat --lan                 允许局域网访问
 echo    server.bat --lan --readonly      局域网只读（给别人看）
 echo    server.bat --lan --token=abc123  局域网可写（需令牌）
+echo    server.bat --open                启动后自动打开浏览器
 echo.
 pause
 exit /b

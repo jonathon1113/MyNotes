@@ -723,7 +723,11 @@
         // 更新URL hash
         window.location.hash = note.id;
 
-        // 关闭搜索结果
+        // 关闭搜索结果（并取消还挂着的防抖，避免面板刚关又被旧查询弹回来）
+        if (AppState.searchDebounceTimer) {
+            clearTimeout(AppState.searchDebounceTimer);
+            AppState.searchDebounceTimer = null;
+        }
         closeSearchResults();
 
         // 移动端：关闭侧边栏
@@ -1060,6 +1064,31 @@
             closeSearchResults();
         });
 
+        // 点回搜索框时，如果里面还有关键词但结果面板已经关掉，就重新把结果显示出来
+        // （否则「点结果 -> 面板关闭 -> 再点搜索框」看起来就像搜索失效了）
+        // 注意要同时监听 focus 和 click：点搜索结果不会让输入框失焦，
+        // 这时再次点击输入框不会触发 focus，只会有 click。
+        function restoreSearchIfNeeded() {
+            var v = DOM.searchInput.value.trim();
+            if (v && DOM.searchResults.style.display === 'none') {
+                performSearch(v);
+            }
+        }
+        DOM.searchInput.addEventListener('focus', restoreSearchIfNeeded);
+        DOM.searchInput.addEventListener('click', restoreSearchIfNeeded);
+
+        // 回车立即搜索，不用等 300ms 防抖
+        DOM.searchInput.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                if (AppState.searchDebounceTimer) {
+                    clearTimeout(AppState.searchDebounceTimer);
+                    AppState.searchDebounceTimer = null;
+                }
+                performSearch(DOM.searchInput.value);
+            }
+        });
+
         // 搜索结果点击（事件委托）
         DOM.searchResultsList.addEventListener('click', function (e) {
             var item = e.target.closest('.search-result-item');
@@ -1081,6 +1110,11 @@
                 e.preventDefault();
                 DOM.searchInput.focus();
                 DOM.searchInput.select();
+                // Ctrl+K 也把上一次的结果重新调出来
+                var q = DOM.searchInput.value.trim();
+                if (q && DOM.searchResults.style.display === 'none') {
+                    performSearch(q);
+                }
             }
             if ((e.ctrlKey || e.metaKey) && e.key === 's') {
                 e.preventDefault();

@@ -9,6 +9,16 @@
  */
 const NOTES = [
   {
+    id: "bgp",
+    title: "bgp",
+    category: "路由协议",
+    tags: ["bgp"],
+    updateTime: "2026-11-26",
+    content: `
+shdjhfdj
+`
+  },
+  {
     id: "linux-ops",
     title: "Linux 运维基础",
     category: "Linux运维",
@@ -492,7 +502,7 @@ Linux 运维需要掌握大量命令和工具，本文涵盖了日常工作中�
   {
     id: "ospf",
     title: "OSPF 路由议详解",
-    category: "路由议",
+    category: "路由协议",
     tags: ["OSPF", "动态路由", "链路状态", "IGP"],
     updateTime: "2026-11-26",
     content: `
@@ -500,11 +510,11 @@ Linux 运维需要掌握大量命令和工具，本文涵盖了日常工作中�
 
 ### fffff
 
-~~~markdown
+==test==
 
-ffffff
+## ffff
 
-~~~
+> eeef
 `
   },
   {
@@ -629,6 +639,21 @@ flowchart TD
 ## Z.9、标记
 ==测试==标记
 
+`
+  },
+  {
+    id: "tetset",
+    title: "tetset",
+    category: "E、test",
+    tags: ["test"],
+    updateTime: "2026-11-26",
+    content: `
+# dsagdg
+
+### fdshsdfh
+
+~~~markdwon
+ddgsg
 `
   }
 ];
