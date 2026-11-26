@@ -1,149 +1,232 @@
-# MyNotes · 本地个人知识库
+# MyNotes · 本地离线个人知识库
 
-完全离线的个人知识库。数据就是硬盘上真实的 Markdown 文件，浏览器直接读写。
+一个**单文件、完全离线**的个人知识库工具。笔记就是硬盘上的普通 Markdown 文件，
+用浏览器直接读写，不依赖任何云服务、账号或数据库。
 
-## 两种用法
+![MyNotes 界面](docs/screenshot.png)
 
-### 方式一：单文件 exe（推荐分发）
+## 为什么用它
 
-```
-dist\MyNotes-V1.0.0.exe   ← 拷到任意位置即可运行
-```
+- **单文件**：一个 `MyNotes-V1.0.0.exe`，拷到哪台 Windows 都能跑，不用安装
+- **完全离线**：所有前端资源（含公式、流程图、代码高亮）都打包在 exe 里，零外网请求
+- **数据是你的**：笔记就是 `notes` 目录下的 `.md` 文件，用记事本、VS Code、Obsidian 都能打开
+- **浏览器里直接编辑**：所见即所得，也支持 Markdown 原样输入
+- **局域网共享**：手机、平板、同事的电脑都能看，还能控制只读 / 需令牌
+- **不需要管理员权限**：连局域网模式也不需要（不走 Windows HTTP.SYS）
+
+## 快速开始
+
+1. 下载 `MyNotes-V1.0.0.exe`（在 Releases 页面）
+2. 放到任意文件夹，双击运行
+3. 浏览器打开 `http://127.0.0.1:8080/`
 
 首次运行会在 exe 同级自动生成：
 
 ```
 MyNotes-V1.0.0.exe
-config.txt        ← 端口、访问范围、写权限、令牌、笔记目录
-notes\            ← 3 篇通用示例，可以直接改/删
+config.txt        ← 配置：端口、访问范围、写权限、令牌
+notes\            ← 笔记目录，附带 5 篇功能示例
+log\              ← 运行日志（满 10 MB 自动滚动）
 ```
 
-前端资源已内嵌在 exe 里，不会额外落盘。改 `config.txt` 重启生效，
-也可以用命令行参数临时覆盖。
+> 示例笔记覆盖了全部语法和功能，建议先读 `notes\00-开始使用.md`。
 
-重新打包（改过前端或源码后）：
+## 功能
+
+### 阅读
+
+- 左侧分类目录树、标签筛选、全文搜索（`Ctrl + K`）
+- 右侧文章目录（TOC），点击跳转，滚动自动高亮
+- 阅读进度条、返回顶部、亮/暗主题
+- 代码高亮 + 一键复制
+- KaTeX 数学公式（行内 / 块级）
+- Mermaid 流程图 / 时序图 / 类图 / 状态图（按需加载）
+- 任务清单，勾选状态本地保存
+
+### 编辑
+
+| 方式 | 说明 |
+|------|------|
+| **直接编辑** | 在渲染好的内容上直接改，边看边改 |
+| **源码视图** | 左边写 Markdown，右边实时预览 |
+
+直接编辑时支持 Markdown 快捷输入：
+
+| 输入 | 效果 |
+|------|------|
+| 行首 `# ` `## ` `### ` | 对应级别标题 |
+| 行首 `- ` `* ` `1. ` | 无序 / 有序列表 |
+| 行首 `> ` | 引用 |
+| 行首 ` ``` ` | 代码块 |
+| `**粗体**` `*斜体*` `~~删除~~` `==高亮==` `` `代码` `` | 行内格式 |
+
+其他：`Ctrl + S` 保存，`Esc` 退出；右上角「＋ 新建笔记」；
+分类是自由文本，直接输入新名字就是新分类。
+
+## 配置
+
+程序同级的 `config.txt`，改完重启生效：
+
+```ini
+port=8080          # 端口
+bind=local         # local=仅本机 / lan=允许局域网
+access=readwrite   # readwrite / readonly / readonly-all
+token=             # 写令牌，留空表示不需要
+notes=             # 笔记目录，留空=同级 notes；也可填绝对路径
+open=false         # 启动后自动打开浏览器
+log=true           # 是否写日志到 log 目录
+```
+
+### 三种写权限
+
+| 值 | 本机 | 局域网 |
+|----|------|--------|
+| `readwrite` | 可读写 | 可读写 |
+| `readonly` | 可读写 | **只读** |
+| `readonly-all` | 只读 | 只读 |
+
+### 写令牌
+
+设置 `token=abc123` 后，保存时需要输入这个令牌。
+令牌只记在当前浏览器标签页（关掉即失效），顶部出现 🔒 表示已启用，点一下可以清除。
+
+## 命令行
+
+命令行参数优先级高于 `config.txt`。
+
+```
+MyNotes-V1.0.0.exe [端口] [选项…]
+```
+
+| 示例 | 说明 |
+|------|------|
+| `MyNotes-V1.0.0.exe` | 按 config.txt 运行 |
+| `MyNotes-V1.0.0.exe 8081` | 换端口 |
+| `MyNotes-V1.0.0.exe --lan` | 允许局域网访问 |
+| `MyNotes-V1.0.0.exe --lan --readonly` | 局域网只读，本机可编辑 |
+| `MyNotes-V1.0.0.exe --lan --token=abc123` | 局域网可写，需令牌 |
+| `MyNotes-V1.0.0.exe --notes D:\notes` | 指向已有笔记目录 |
+| `MyNotes-V1.0.0.exe --open` | 启动后自动打开浏览器 |
+| `MyNotes-V1.0.0.exe --no-log` | 本次不写日志 |
+| `MyNotes-V1.0.0.exe -h` | 查看全部参数 |
+
+停止服务：在窗口按 `Q` 或 `Esc`，或按 `Ctrl + C`。
+
+## 笔记格式
+
+每个 `.md` 文件开头是一段元信息：
+
+```markdown
+---
+id: my-note
+title: "笔记标题"
+category: "分类名称"
+tags: [标签1, 标签2]
+updateTime: 2026-01-01
+---
+
+# 正文从这里开始
+
+支持完整 Markdown。
+```
+
+| 字段 | 说明 |
+|------|------|
+| `id` | 唯一标识（不填则用文件名） |
+| `title` | 显示标题（不填则用文件名） |
+| `category` | 分类，目录树按它分组 |
+| `tags` | 标签数组，用于筛选 |
+| `updateTime` | 更新时间（不填则取文件修改时间） |
+
+不写元信息也能正常显示，只是标题会用文件名、分类归为「未分类」。
+
+## 目录结构
+
+```
+MyNotes/
+├── src/KB.cs                 exe 版服务端源码（C# 5，单文件）
+├── src/AssemblyInfo.cs       版本信息
+├── tools/build.ps1           打包脚本
+├── build.bat                 一键打包 -> dist\MyNotes-V<版本>.exe
+├── samples/                  示例笔记（打包进 exe，首启释放）
+├── html_note2/               前端
+│   ├── index.html
+│   ├── app.js                交互逻辑
+│   ├── loader.js             数据加载 / 保存
+│   ├── style.css
+│   ├── notes/                开发时用的笔记目录
+│   └── assets/               前端依赖（marked / highlight.js / KaTeX / Mermaid / Turndown）
+├── httpd_server/             PowerShell 开发版服务器
+└── docs/screenshot.png
+```
+
+## 从源码构建
+
+**不需要安装 .NET SDK，也不需要联网。** 只要 Windows 自带的 .NET Framework 4.x。
 
 ```bat
 build.bat
 ```
 
-### 方式二：PowerShell 服务器（开发/调试）
+产物：`dist\MyNotes-V1.0.0.exe`
+
+版本号来自 `src/AssemblyInfo.cs`，改完重新打包，文件名和 exe 版本信息会一起更新。
+也可以临时指定：`build.bat -Version 1.1.0`。
+
+## 开发模式
+
+改前端时用 PowerShell 版服务器更方便（直接读文件，改完刷新即可，无需重新打包）：
 
 ```bat
 cd httpd_server
 server.bat
 ```
 
-然后在浏览器打开 `http://127.0.0.1:8080/`（默认不会自动弹出浏览器；
-需要自动打开就加 `--open`）。
+## 兼容性
 
-停止服务：在服务器窗口按 `Q`（或 `Esc`）。用 `Ctrl+C` 也可以，
-Windows 会再问一句 `Terminate batch job (Y/N)?`，按 `Y` 即可。
+| 项目 | 说明 |
+|------|------|
+| 系统 | Windows 7 SP1 / 8.1 / 10 / 11 |
+| 运行时 | .NET Framework 4.5+（Windows 10/11 已内置） |
+| 架构 | AnyCPU（32 位 / 64 位都能跑） |
+| 浏览器 | Chrome / Edge / Firefox / Safari 及手机浏览器 |
+| 体积 | exe 约 1.3 MB |
 
----
+## 日志
 
-## 特点
+默认写入 exe 同级的 `log\kb.log`，记录启动信息、API 请求、保存操作和错误。
+单个文件满 **10 MB** 自动滚动：当前文件改名为 `kb-2.log`，新建空的 `kb.log`。
 
-- **完全离线** —— 所有第三方库已本地化到 `html_note2/assets/`，零 CDN、零外网请求
-- **零额外环境** —— 只需 Windows 自带的 PowerShell；不需要 Node / Python / Docker
-- **任意浏览器** —— Chrome / Edge / Firefox / Safari / 微信内置浏览器 / 手机浏览器都能用
-- **数据即文件** —— 笔记是 `notes/*.md`，记事本、VS Code、Obsidian 都能直接编辑
-- **浏览器内编辑** —— 页面内改标题/分类/标签/正文，`Ctrl+S` 直接写回磁盘
-- **局域网分享** —— `server.bat --lan`，同网段设备（含手机）都能打开
+关闭日志：`config.txt` 里设 `log=false`，或启动时加 `--no-log`。
 
----
+## 安全说明
 
-## 目录
+- 服务默认**只监听 127.0.0.1**，只有本机能访问
+- 用 `--lan` 或 `bind=lan` 才对外开放，此时同网段设备可以访问
+- 对外开放时建议配合 `--readonly`（别人只读）或 `--token=xxx`（写需要令牌）
+- 令牌是**轻量级访问控制，不是加密**；不要在不可信网络上承载敏感内容
+- 保存接口只允许写 `notes` 目录下的 `.md` 文件，路径穿越、绝对路径、非 `.md` 后缀都会被拒绝
+- 笔记内容以明文 `.md` 存放在磁盘上，敏感信息请自行加密
 
-```
-MyNotes/
-├── src/KB.cs                exe 版源码（C# 5，单文件）
-├── tools/build.ps1          打包脚本
-├── build.bat                一键打包 -> dist\MyNotes-V<版本>.exe
-├── html_note2/              前端（站点根目录）
-│   ├── index.html
-│   ├── app.js               交互逻辑（目录树/搜索/标签/任务清单/渲染管线）
-│   ├── loader.js            数据加载与保存
-│   ├── data.js              自动生成：file:// 只读回落数据
-│   ├── style.css
-│   ├── notes/               ★ 笔记（真实 .md 文件）
-│   └── assets/              本地化第三方库
-├── httpd_server/            本地 HTTP 服务器（静态服务 + 读写 API）
-│   ├── server.bat
-│   └── Start-HttpServer.ps1
-├── tools/
-│   └── sync-data.ps1        notes/*.md → data.js 同步
-└── 使用指南.md → html_note2/使用指南.md
-```
+## 常见问题
 
----
+**页面打不开 / 白屏**
+程序窗口没启动或被关了；端口被占用就换一个：`MyNotes-V1.0.0.exe 8081`。
+页面加载失败时会直接显示原因和「重试」按钮。
 
-## 两种使用方式
+**保存报「局域网只读模式」**
+当前是 `--readonly`，且你是用局域网 IP 访问的。改用 `http://127.0.0.1:端口/` 打开即可编辑。
 
-| | 启动方式 | 数据来源 | 可编辑 |
-|---|---|---|---|
-| **服务模式** | `server.bat` | `notes/*.md`（真实文件） | ✅ 任意浏览器 |
-| **只读模式** | 双击 `index.html` | `data.js`（自动生成） | ❌ |
+**局域网访问不了**
+检查 Windows 防火墙是否放行该端口；确认手机和电脑在同一网段。
 
-顶部徽章会显示当前是哪种模式。
+**改了笔记但页面没更新**
+刷新页面（`F5`）。如果用的是 exe，注意笔记目录是 exe 同级的 `notes`，
+不是源码目录里的 `html_note2/notes`（除非用 `--notes` 指过去）。
 
----
+**杀毒软件报警**
+exe 未做代码签名，部分环境会提示「未知发布者」，选择「仍要运行」即可。
 
-## 服务器参数
+## 许可
 
-```bat
-server.bat [端口] [目录] [--lan] [--readonly] [--token=xxx] [--open]
-```
-
-exe 版的参数是同一套（`MyNotes-V1.0.0.exe --help` 可查）：
-
-```bat
-MyNotes-V1.0.0.exe               按 config.txt 运行
-MyNotes-V1.0.0.exe 8081          换端口
-MyNotes-V1.0.0.exe --lan --readonly    局域网只读，本机仍可编辑
-MyNotes-V1.0.0.exe --lan --token=abc123  局域网可写（需令牌）
-MyNotes-V1.0.0.exe --notes D:\notes    指向已有笔记目录
-MyNotes-V1.0.0.exe --open             启动后自动打开浏览器
-```
-
-| 组合 | 效果 |
-|---|---|
-| `server.bat` | 本机 8080，可读写（默认，不自动开浏览器） |
-| `server.bat --open` | 同上，并自动打开浏览器 |
-| `server.bat --lan --readonly` | 局域网只读（别人只能看），**本机仍可编辑保存** |
-| `server.bat --lan --readonly-all` | 所有人只读，本机也不能保存 |
-| `server.bat --lan --token=abc123` | 局域网可写，需令牌 |
-| `server.bat 8081` | 换端口 |
-
-安全设计：
-
-- 默认只监听 `127.0.0.1`，仅本机可访问
-- `--lan` 才监听局域网 IP（Windows HTTP.SYS 要求管理员权限，bat 会自动提权）
-- 保存接口仅允许写 `notes/` 下的 `.md` 文件；路径穿越、绝对路径、非 `.md` 后缀一律拒绝
-- `--readonly` 配 `--lan` 时：来自回环地址(127.0.0.1)的写请求放行，其他来源返回 403
-- `--readonly-all` 时：任何来源（含本机）的写请求都返回 403
-- `--token` 时：写请求需携带 `X-KB-Token` 头。浏览器只在**当前标签页会话**里
-  记住令牌（关掉标签页即失效），顶部徽章显示 🔒，点一下可立即清除
-
----
-
-## 常用操作
-
-```bat
-REM 新增/修改笔记后，同步 file:// 回落数据
-powershell -ExecutionPolicy Bypass -File tools\sync-data.ps1
-
-REM 查看版本历史
-git log --oneline
-```
-
----
-
-## 第三方库
-
-| 库 | 版本 | 用途 |
-|---|---|---|
-| marked | 15.0.12 | Markdown 解析 |
-| highlight.js | 11.11.1 | 代码高亮 |
-| KaTeX | 0.16.9 | 数学公式 |
-| mermaid | 3.4.2 | 流程图（按需懒加载，3.2MB 不占首屏） |
+MIT License，详见 [LICENSE](LICENSE)。

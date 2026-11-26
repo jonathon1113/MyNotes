@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.IO.Compression;
@@ -22,6 +23,7 @@ namespace MyNotes
         public bool Open = false;
         public string ConfigPath = "";
         public string NotesOverride = "";   // 可选：指向别处的笔记目录
+        public bool Log = true;             // 是否写日志
     }
 
     internal sealed class NoteMeta
@@ -68,6 +70,7 @@ namespace MyNotes
                 ApplyNotesDir();
                 LoadAssets();
                 EnsureDataDir();
+                InitLog();
                 return RunServer();
             }
             catch (Exception ex)
@@ -145,21 +148,36 @@ namespace MyNotes
 
         private static void ShowHelp()
         {
+            string exe = ExeDisplayName();
+            // 列宽按最长的那条示例算，避免 exe 名字变长后把说明挤掉
+            string[] samples = new string[] {
+                exe,
+                exe + " 8081",
+                exe + " --lan",
+                exe + " --lan --readonly",
+                exe + " --lan --readonly-all",
+                exe + " --lan --token=abc123",
+                exe + " --open"
+            };
+            int w = 0;
+            for (int i = 0; i < samples.Length; i++) if (samples[i].Length > w) w = samples[i].Length;
+            w += 2;
+
             Console.WriteLine();
             WriteColor("  本地知识库 · 服务器", ConsoleColor.Cyan);
             WriteColor("  ────────────────────────────────────────────────────────────", ConsoleColor.DarkGray);
             Console.WriteLine();
             WriteColor("  用法", ConsoleColor.White);
-            Console.WriteLine("    KB.exe [端口] [选项…]");
+            Console.WriteLine("    " + exe + " [端口] [选项…]");
             Console.WriteLine();
             WriteColor("  示例", ConsoleColor.White);
-            Console.WriteLine("    KB.exe                         按 config.txt 运行");
-            Console.WriteLine("    KB.exe 8081                    换端口");
-            Console.WriteLine("    KB.exe --lan                   允许局域网访问（无需管理员）");
-            Console.WriteLine("    KB.exe --lan --readonly        局域网只读，本机仍可编辑");
-            Console.WriteLine("    KB.exe --lan --readonly-all    所有人只读");
-            Console.WriteLine("    KB.exe --lan --token=abc123    局域网可写（需令牌）");
-            Console.WriteLine("    KB.exe --open                  启动后自动打开浏览器");
+            Console.WriteLine("    " + exe.PadRight(w) + "按 config.txt 运行");
+            Console.WriteLine("    " + (exe + " 8081").PadRight(w) + "换端口");
+            Console.WriteLine("    " + (exe + " --lan").PadRight(w) + "允许局域网访问（无需管理员）");
+            Console.WriteLine("    " + (exe + " --lan --readonly").PadRight(w) + "局域网只读，本机仍可编辑");
+            Console.WriteLine("    " + (exe + " --lan --readonly-all").PadRight(w) + "所有人只读");
+            Console.WriteLine("    " + (exe + " --lan --token=abc123").PadRight(w) + "局域网可写（需令牌）");
+            Console.WriteLine("    " + (exe + " --open").PadRight(w) + "启动后自动打开浏览器");
             Console.WriteLine();
             WriteColor("  选项", ConsoleColor.White);
             Console.WriteLine("    --port N          端口（等价于第一个数字参数）");
@@ -169,6 +187,7 @@ namespace MyNotes
             Console.WriteLine("    --readonly-all    全部只读");
             Console.WriteLine("    --token=xxx       写接口令牌");
             Console.WriteLine("    --notes path      指定笔记目录（默认 exe 同级 notes）");
+            Console.WriteLine("    --log / --no-log  是否写日志（默认写，日志在 log 目录）");
             Console.WriteLine("    --open            启动后自动打开浏览器");
             Console.WriteLine("    --config path     使用指定的配置文件");
             Console.WriteLine("    -h, --help        显示本帮助");
@@ -177,9 +196,29 @@ namespace MyNotes
             Console.WriteLine("    首次运行会在 exe 同级生成 config.txt，可直接编辑；");
             Console.WriteLine("    命令行参数优先级高于配置文件。");
             Console.WriteLine();
+            WriteColor("  日志", ConsoleColor.White);
+            Console.WriteLine("    自动写入 exe 同级的 log 目录，单个文件满 10 MB 自动滚动；");
+            Console.WriteLine("    当前文件 kb.log，滚动后旧文件为 kb-2.log。");
+            Console.WriteLine();
             WriteColor("  停止服务", ConsoleColor.White);
             Console.WriteLine("    在窗口按 Q 或 Esc，或按 Ctrl+C。");
             Console.WriteLine();
+        }
+
+        /* 帮助里显示的应该是真实文件名，而不是写死的 KB.exe */
+        private static string ExeDisplayName()
+        {
+            try
+            {
+                string loc = Assembly.GetExecutingAssembly().Location;
+                if (!string.IsNullOrEmpty(loc))
+                {
+                    string n = Path.GetFileName(loc);
+                    if (!string.IsNullOrEmpty(n)) return n;
+                }
+            }
+            catch { }
+            return "MyNotes.exe";
         }
 
         /* ================= 参数与配置 ================= */
@@ -202,6 +241,8 @@ namespace MyNotes
                 if (a.Equals("--readwrite", StringComparison.OrdinalIgnoreCase)) { Cfg.Access = "readwrite"; continue; }
                 if (a.Equals("--open", StringComparison.OrdinalIgnoreCase)) { Cfg.Open = true; continue; }
                 if (a.Equals("--noopen", StringComparison.OrdinalIgnoreCase)) { Cfg.Open = false; continue; }
+                if (a.Equals("--log", StringComparison.OrdinalIgnoreCase)) { Cfg.Log = true; continue; }
+                if (a.Equals("--no-log", StringComparison.OrdinalIgnoreCase)) { Cfg.Log = false; continue; }
 
                 if (a.StartsWith("--token=", StringComparison.OrdinalIgnoreCase))
                 {
@@ -248,7 +289,7 @@ namespace MyNotes
                 if (positional == 0 && int.TryParse(a, out num)) { Cfg.Port = num; positional++; continue; }
 
                 WriteColor("  未知参数: " + a, ConsoleColor.Yellow);
-                WriteColor("  用 KB.exe --help 查看用法", ConsoleColor.Yellow);
+                WriteColor("  用 " + ExeDisplayName() + " --help 查看用法", ConsoleColor.Yellow);
                 Environment.Exit(1);
             }
         }
@@ -282,6 +323,7 @@ namespace MyNotes
                 else if (key == "token") { Cfg.Token = val; }
                 else if (key == "open") { Cfg.Open = ParseBool(val); }
                 else if (key == "notes") { Cfg.NotesOverride = val; }
+                else if (key == "log") { Cfg.Log = ParseBool(val); }
             }
         }
 
@@ -337,6 +379,10 @@ namespace MyNotes
             sb.AppendLine();
             sb.AppendLine("# 启动后自动打开浏览器：true / false");
             sb.AppendLine("open=false");
+            sb.AppendLine();
+            sb.AppendLine("# 是否写日志到 log 目录：true / false");
+            sb.AppendLine("# 单个日志满 10 MB 会自动滚动（kb.log -> kb-2.log）");
+            sb.AppendLine("log=true");
             return sb.ToString();
         }
 
@@ -651,11 +697,13 @@ namespace MyNotes
             catch (Exception ex)
             {
                 WriteColor("  无法监听端口 " + Cfg.Port + "：" + ex.Message, ConsoleColor.Red);
-                WriteColor("  端口可能被占用，换一个试试：KB.exe 8081", ConsoleColor.Yellow);
+                WriteColor("  端口可能被占用，换一个试试：" + ExeDisplayName() + " 8081", ConsoleColor.Yellow);
+                Log.Error("监听端口失败 " + Cfg.Port + " : " + ex.Message);
                 return 1;
             }
 
             PrintBanner();
+            Log.Info("服务已启动 http://127.0.0.1:" + Cfg.Port + "/  监听=" + addr.ToString());
 
             if (Cfg.Open) TryOpenBrowser();
 
@@ -687,6 +735,7 @@ namespace MyNotes
             try { Listener.Stop(); } catch { }
             Console.WriteLine();
             WriteColor("  已停止。", ConsoleColor.Green);
+            Log.Info("==== 停止 ====");
             return 0;
         }
 
@@ -712,6 +761,8 @@ namespace MyNotes
         private static void HandleClient(object state)
         {
             TcpClient client = (TcpClient)state;
+            Stopwatch sw = Stopwatch.StartNew();
+            string ip = "?";
             try
             {
                 client.ReceiveTimeout = 20000;
@@ -727,24 +778,35 @@ namespace MyNotes
                     IPEndPoint ep = null;
                     try { ep = (IPEndPoint)client.Client.RemoteEndPoint; } catch { }
                     bool isLocal = IsLoopback(ep);
+                    ip = ep == null ? "?" : ep.Address.ToString();
 
-                    Route(ns, method, path, headers, body, isLocal, ep);
+                    int status = Route(ns, method, path, headers, body, isLocal, ep);
+                    sw.Stop();
+
+                    // 静态资源量太大，只在出错或非 200/304 时记录，避免日志被刷爆
+                    bool isAsset = !(path.StartsWith("/api/", StringComparison.OrdinalIgnoreCase)
+                                  || path.StartsWith("/notes/", StringComparison.OrdinalIgnoreCase));
+                    if (!isAsset || (status != 200 && status != 304))
+                    {
+                        Log.Info(ip + " " + method + " " + path + " -> " + status + " (" + sw.ElapsedMilliseconds + "ms)");
+                    }
                 }
             }
-            catch
+            catch (Exception ex)
             {
+                sw.Stop();
+                Log.Error("请求处理异常 来源=" + ip + " : " + ex.Message);
                 try { client.Close(); } catch { }
             }
         }
 
-        private static void Route(NetworkStream ns, string method, string path, Dictionary<string, string> headers,
-                                  byte[] body, bool isLocal, IPEndPoint ep)
+        private static int Route(NetworkStream ns, string method, string path, Dictionary<string, string> headers,
+                                 byte[] body, bool isLocal, IPEndPoint ep)
         {
             if (path == "/api/notes" && method == "GET")
             {
                 List<NoteMeta> notes = LoadNotes();
-                Send(ns, 200, "OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(NotesJson(notes)));
-                return;
+                return Send(ns, 200, "OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(NotesJson(notes)));
             }
 
             if (path == "/api/meta" && method == "GET")
@@ -755,60 +817,57 @@ namespace MyNotes
                 sb.Append(",\"lan\":").Append(Cfg.Bind == "lan" ? "true" : "false");
                 sb.Append(",\"localClient\":").Append(isLocal ? "true" : "false");
                 sb.Append("}");
-                Send(ns, 200, "OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(sb.ToString()));
-                return;
+                return Send(ns, 200, "OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(sb.ToString()));
             }
 
             if (path == "/api/save")
             {
-                if (method != "POST") { SendError(ns, 405, "该接口只接受 POST。"); return; }
-                HandleSave(ns, headers, body, isLocal, ep);
-                return;
+                if (method != "POST") return SendError(ns, 405, "该接口只接受 POST。");
+                return HandleSave(ns, headers, body, isLocal, ep);
             }
 
             if (path.StartsWith("/notes/", StringComparison.OrdinalIgnoreCase))
             {
-                ServeNoteFile(ns, path.Substring(7));
-                return;
+                return ServeNoteFile(ns, path.Substring(7));
             }
 
-            ServeAsset(ns, path, headers);
+            return ServeAsset(ns, path, headers);
         }
 
-        private static void HandleSave(NetworkStream ns, Dictionary<string, string> headers, byte[] body,
-                                       bool isLocal, IPEndPoint ep)
+        private static int HandleSave(NetworkStream ns, Dictionary<string, string> headers, byte[] body,
+                                      bool isLocal, IPEndPoint ep)
         {
             if (IsFullReadOnly())
             {
-                SendError(ns, 403, "服务器处于完全只读模式，不允许写入（本机同样受限）。");
-                return;
+                Log.Warn("拒绝写入（完全只读）");
+                return SendError(ns, 403, "服务器处于完全只读模式，不允许写入（本机同样受限）。");
             }
             if (IsRemoteReadOnly() && !isLocal)
             {
                 string ip = ep == null ? "?" : ep.Address.ToString();
-                SendError(ns, 403, "局域网只读模式：只有本机（127.0.0.1）可以保存，来自 " + ip + " 的写入被拒绝。");
-                return;
+                Log.Warn("拒绝写入（局域网只读）来源=" + ip);
+                return SendError(ns, 403, "局域网只读模式：只有本机（127.0.0.1）可以保存，来自 " + ip + " 的写入被拒绝。");
             }
             if (Cfg.Token.Length > 0)
             {
                 string provided;
                 if (!headers.TryGetValue("X-KB-Token", out provided) || provided != Cfg.Token)
                 {
-                    SendError(ns, 401, "写接口令牌无效或缺失（需要 X-KB-Token 头）。");
-                    return;
+                    Log.Warn("拒绝写入（令牌无效）来源=" + (ep == null ? "?" : ep.Address.ToString()));
+                    return SendError(ns, 401, "写接口令牌无效或缺失（需要 X-KB-Token 头）。");
                 }
             }
 
             string json = Encoding.UTF8.GetString(body);
             string relPath = JsonGetString(json, "path");
             string content = JsonGetString(json, "content");
-            if (string.IsNullOrEmpty(relPath)) { SendError(ns, 400, "缺少 path 字段。"); return; }
+            if (string.IsNullOrEmpty(relPath)) return SendError(ns, 400, "缺少 path 字段。");
             if (content == null) content = "";
 
             if (!IsSafeNotePath(relPath))
             {
-                SendError(ns, 400, "非法路径：" + relPath + "（只允许 notes/ 目录下的 .md 文件）");
-                return;
+                Log.Warn("拒绝写入（非法路径）" + relPath);
+                return SendError(ns, 400, "非法路径：" + relPath + "（只允许 notes/ 目录下的 .md 文件）");
             }
 
             string fileName = relPath.Substring(6);
@@ -819,8 +878,8 @@ namespace MyNotes
                 string root = Path.GetFullPath(NotesDir).TrimEnd('\\') + Path.DirectorySeparatorChar;
                 if (!full.StartsWith(root, StringComparison.OrdinalIgnoreCase))
                 {
-                    SendError(ns, 403, "路径越界，已拒绝。");
-                    return;
+                    Log.Warn("拒绝写入（路径越界）" + relPath);
+                    return SendError(ns, 403, "路径越界，已拒绝。");
                 }
                 if (!Directory.Exists(NotesDir)) Directory.CreateDirectory(NotesDir);
 
@@ -842,16 +901,17 @@ namespace MyNotes
             }
             catch (Exception ex)
             {
-                SendError(ns, 500, "写入失败：" + ex.Message);
-                return;
+                Log.Error("写入失败 " + relPath + " : " + ex.Message);
+                return SendError(ns, 500, "写入失败：" + ex.Message);
             }
 
             byte[] bytes = Encoding.UTF8.GetBytes(content);
+            Log.Info("保存 " + relPath + " (" + bytes.Length + " 字节) 来源=" + (ep == null ? "?" : ep.Address.ToString()));
             StringBuilder sb = new StringBuilder();
             sb.Append("{\"ok\":true,\"path\":\"").Append(JsonEsc(relPath)).Append("\"");
             sb.Append(",\"bytes\":").Append(bytes.Length.ToString(CultureInfo.InvariantCulture));
             sb.Append(",\"savedAt\":\"").Append(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)).Append("\"}");
-            Send(ns, 200, "OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(sb.ToString()));
+            return Send(ns, 200, "OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(sb.ToString()));
         }
 
         private static bool IsSafeNotePath(string relPath)
@@ -873,34 +933,37 @@ namespace MyNotes
             return true;
         }
 
-        private static void ServeNoteFile(NetworkStream ns, string name)
+        private static int ServeNoteFile(NetworkStream ns, string name)
         {
             if (string.IsNullOrEmpty(name) || name.IndexOf("..", StringComparison.Ordinal) >= 0
                 || name.IndexOf('/') >= 0 || name.IndexOf('\\') >= 0
                 || !name.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
             {
-                SendError(ns, 403, "非法路径");
-                return;
+                return SendError(ns, 403, "非法路径");
             }
             string full = Path.Combine(NotesDir, name);
-            if (!File.Exists(full)) { Send(ns, 404, "Not Found", "text/plain; charset=utf-8", Encoding.UTF8.GetBytes("404 Not Found")); return; }
+            if (!File.Exists(full))
+                return Send(ns, 404, "Not Found", "text/plain; charset=utf-8", Encoding.UTF8.GetBytes("404 Not Found"));
             try
             {
                 byte[] data = File.ReadAllBytes(full);
-                Send(ns, 200, "OK", "text/markdown; charset=utf-8", data);
+                return Send(ns, 200, "OK", "text/markdown; charset=utf-8", data);
             }
-            catch { Send(ns, 500, "Internal Server Error", "text/plain; charset=utf-8", Encoding.UTF8.GetBytes("500")); }
+            catch (Exception ex)
+            {
+                Log.Error("读取笔记失败 " + name + " : " + ex.Message);
+                return Send(ns, 500, "Internal Server Error", "text/plain; charset=utf-8", Encoding.UTF8.GetBytes("500"));
+            }
         }
 
-        private static void ServeAsset(NetworkStream ns, string path, Dictionary<string, string> headers)
+        private static int ServeAsset(NetworkStream ns, string path, Dictionary<string, string> headers)
         {
             string key = path.TrimStart('/');
             if (key.Length == 0) key = "index.html";
             key = key.Replace('\\', '/');
             if (key.IndexOf("..", StringComparison.Ordinal) >= 0)
             {
-                Send(ns, 403, "Forbidden", "text/plain; charset=utf-8", Encoding.UTF8.GetBytes("403 Forbidden"));
-                return;
+                return Send(ns, 403, "Forbidden", "text/plain; charset=utf-8", Encoding.UTF8.GetBytes("403 Forbidden"));
             }
             byte[] data;
             if (Assets.TryGetValue(key, out data))
@@ -910,15 +973,13 @@ namespace MyNotes
                 if (headers != null && headers.TryGetValue("If-None-Match", out inm) && inm == etag)
                 {
                     // 内容没变：回 304，浏览器直接用缓存，不再传正文
-                    Send(ns, 304, "Not Modified", "text/plain", new byte[0],
-                         "ETag: " + etag + "\r\nCache-Control: no-cache\r\n");
-                    return;
+                    return Send(ns, 304, "Not Modified", "text/plain", new byte[0],
+                                "ETag: " + etag + "\r\nCache-Control: no-cache\r\n");
                 }
-                Send(ns, 200, "OK", MimeType(key), data,
-                     "ETag: " + etag + "\r\nCache-Control: no-cache\r\n");
-                return;
+                return Send(ns, 200, "OK", MimeType(key), data,
+                            "ETag: " + etag + "\r\nCache-Control: no-cache\r\n");
             }
-            Send(ns, 404, "Not Found", "text/plain; charset=utf-8", Encoding.UTF8.GetBytes("404 Not Found"));
+            return Send(ns, 404, "Not Found", "text/plain; charset=utf-8", Encoding.UTF8.GetBytes("404 Not Found"));
         }
 
         /* ================= HTTP 底层 ================= */
@@ -998,12 +1059,12 @@ namespace MyNotes
             return -1;
         }
 
-        private static void Send(NetworkStream ns, int code, string reason, string contentType, byte[] body)
+        private static int Send(NetworkStream ns, int code, string reason, string contentType, byte[] body)
         {
-            Send(ns, code, reason, contentType, body, "");
+            return Send(ns, code, reason, contentType, body, "");
         }
 
-        private static void Send(NetworkStream ns, int code, string reason, string contentType, byte[] body, string extraHeaders)
+        private static int Send(NetworkStream ns, int code, string reason, string contentType, byte[] body, string extraHeaders)
         {
             StringBuilder head = new StringBuilder();
             head.Append("HTTP/1.1 ").Append(code).Append(' ').Append(reason).Append("\r\n");
@@ -1018,9 +1079,10 @@ namespace MyNotes
             ns.Write(hb, 0, hb.Length);
             if (body.Length > 0) ns.Write(body, 0, body.Length);
             ns.Flush();
+            return code;
         }
 
-        private static void SendError(NetworkStream ns, int code, string message)
+        private static int SendError(NetworkStream ns, int code, string message)
         {
             string reason = code == 400 ? "Bad Request"
                           : code == 401 ? "Unauthorized"
@@ -1028,7 +1090,7 @@ namespace MyNotes
                           : code == 405 ? "Method Not Allowed"
                           : "Internal Server Error";
             string json = "{\"error\":\"" + JsonEsc(message) + "\",\"code\":" + code + "}";
-            Send(ns, code, reason, "application/json; charset=utf-8", Encoding.UTF8.GetBytes(json));
+            return Send(ns, code, reason, "application/json; charset=utf-8", Encoding.UTF8.GetBytes(json));
         }
 
         /* ================= 控制台 ================= */
@@ -1104,6 +1166,117 @@ namespace MyNotes
                 System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
             }
             catch { }
+        }
+
+        private static string VersionText()
+        {
+            try
+            {
+                Version v = Assembly.GetExecutingAssembly().GetName().Version;
+                if (v != null) return v.Major + "." + v.Minor + "." + v.Build;
+            }
+            catch { }
+            return "?";
+        }
+
+        /* 初始化日志；失败时只在控制台提示，不影响服务 */
+        private static void InitLog()
+        {
+            if (!Cfg.Log) return;
+            string dir = Path.Combine(ExeDir, "log");
+            if (!Log.Init(dir))
+            {
+                WriteColor("  提示：无法创建日志目录 " + dir + "，本次不写日志", ConsoleColor.Yellow);
+                return;
+            }
+            Log.Info("==== 启动 ====");
+            Log.Info("版本=" + VersionText() + "  程序=" + ExeNameSafe());
+            Log.Info("程序目录=" + ExeDir);
+            Log.Info("笔记目录=" + NotesDir + "  篇数=" + CountNotes());
+            Log.Info("端口=" + Cfg.Port + "  绑定=" + Cfg.Bind + "  权限=" + Cfg.Access
+                     + "  令牌=" + (Cfg.Token.Length > 0 ? "启用" : "关闭"));
+            Log.Info("配置文件=" + Cfg.ConfigPath);
+        }
+
+        private static string ExeNameSafe()
+        {
+            try { return ExeDisplayName(); } catch { return "MyNotes.exe"; }
+        }
+
+        private static int CountNotes()
+        {
+            try
+            {
+                if (!Directory.Exists(NotesDir)) return 0;
+                return Directory.GetFiles(NotesDir, "*.md").Length;
+            }
+            catch { return 0; }
+        }
+    }
+
+    /* =========================================================
+       日志：写到 exe 同级 log\kb.log
+       单个文件满 10 MB 自动滚动：kb.log -> kb-2.log，然后新建 kb.log
+       ========================================================= */
+    internal static class Log
+    {
+        private const long MaxBytes = 10L * 1024 * 1024;
+        private static readonly object Sync = new object();
+        private static bool Enabled = false;
+        private static string CurrentPath = "";
+        private static string RotatedPath = "";
+        private static long CurrentSize = 0;
+
+        public static bool Init(string dir)
+        {
+            try
+            {
+                Directory.CreateDirectory(dir);
+                CurrentPath = Path.Combine(dir, "kb.log");
+                RotatedPath = Path.Combine(dir, "kb-2.log");
+                CurrentSize = File.Exists(CurrentPath) ? new FileInfo(CurrentPath).Length : 0;
+                Enabled = true;
+                return true;
+            }
+            catch
+            {
+                Enabled = false;
+                return false;
+            }
+        }
+
+        public static void Info(string msg) { Write("INFO", msg); }
+        public static void Warn(string msg) { Write("WARN", msg); }
+        public static void Error(string msg) { Write("ERROR", msg); }
+
+        private static void Write(string level, string msg)
+        {
+            if (!Enabled) return;
+            lock (Sync)
+            {
+                try
+                {
+                    string line = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture)
+                                + " [" + level + "] " + msg + Environment.NewLine;
+                    byte[] bytes = new UTF8Encoding(false).GetBytes(line);
+                    RotateIfNeeded(bytes.Length);
+                    File.AppendAllText(CurrentPath, line, new UTF8Encoding(false));
+                    CurrentSize += bytes.Length;
+                }
+                catch { }
+            }
+        }
+
+        private static void RotateIfNeeded(int incoming)
+        {
+            if (CurrentSize + incoming <= MaxBytes) return;
+            try
+            {
+                if (File.Exists(RotatedPath)) File.Delete(RotatedPath);
+                if (File.Exists(CurrentPath)) File.Move(CurrentPath, RotatedPath);
+            }
+            catch { }
+            CurrentSize = 0;
         }
     }
 }
