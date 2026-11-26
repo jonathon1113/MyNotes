@@ -4,7 +4,7 @@ node_modules/
 Thumbs.db
 .vscode/
 
-html_note2/notes/*
+html_note2/notes/*.md
 dist/
 *.zip
 log/
