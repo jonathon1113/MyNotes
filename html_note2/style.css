@@ -1211,6 +1211,8 @@ body {
 }
 .mode-badge-live { color: #2f9e44; border-color: rgba(47,158,68,.35); background: rgba(47,158,68,.08); }
 .mode-badge-embed { color: #f08c00; border-color: rgba(240,140,0,.35); background: rgba(240,140,0,.08); }
+.mode-badge-locked { color: #1971c2; border-color: rgba(25,113,194,.35); background: rgba(25,113,194,.08); }
+.mode-badge-locked:hover { background: rgba(25,113,194,.16); }
 
 /* 新建笔记按钮 */
 .btn-new-note {

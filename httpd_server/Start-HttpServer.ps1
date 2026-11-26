@@ -280,8 +280,7 @@ function Save-NoteFile {
     #   -ReadOnly 且没开局域网 -> 谁都不能写（此时只有本机可达）
     #   -ReadOnly + -Lan  -> 只有本机（回环地址）能写，局域网只读
     $isLocal = Test-IsLoopbackClient $Request
-    $fullReadOnly = $ReadOnlyAll -or ($ReadOnly -and -not $Lan)
-    if ($fullReadOnly) {
+    if ($script:kbFullReadOnly) {
         Write-Error $Response 403 "服务器处于完全只读模式，不允许写入（本机同样受限）。"
         return
     }
@@ -457,6 +456,9 @@ $script:kbStop = $false
 $script:kbCanReadKeys = $true
 try { $null = [Console]::KeyAvailable } catch { $script:kbCanReadKeys = $false }
 
+# 供 /api/meta 与写权限判定复用
+$script:kbFullReadOnly = $ReadOnlyAll -or ($ReadOnly -and -not $Lan)
+
 while ($listener.IsListening) {
     # 用 GetContextAsync + 200ms 轮询，代替阻塞的 GetContext()。
     # 阻塞调用期间 PowerShell 收不到 Ctrl+C（要等下一个请求进来才有机会响应），
@@ -499,6 +501,17 @@ while ($listener.IsListening) {
                 Write-Json $Response $items
             }
             Write-Host "[$stamp] $clientIp GET /api/notes -> $($items.Count) 篇" -ForegroundColor DarkGray
+            continue
+        }
+        # 前端用来显示当前服务器的权限状态（是否需要令牌、是否只读）
+        if ($urlPath -eq '/api/meta' -and $method -eq 'GET') {
+            Write-Json $Response @{
+                tokenRequired = [bool]($Token -ne '')
+                readOnlyAll   = [bool]$script:kbFullReadOnly
+                lan           = [bool]$Lan
+                localClient   = (Test-IsLoopbackClient $request)
+            }
+            Write-Host "[$stamp] $clientIp GET /api/meta" -ForegroundColor DarkGray
             continue
         }
         if ($urlPath -eq '/api/save') {

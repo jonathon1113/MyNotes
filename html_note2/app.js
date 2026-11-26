@@ -1140,6 +1140,20 @@
         // 新建笔记
         if (DOM.newNoteBtn) DOM.newNoteBtn.addEventListener('click', openNewEditor);
 
+        // 点模式徽章可以清除当前会话记住的写令牌
+        if (DOM.modeBadge) {
+            DOM.modeBadge.addEventListener('click', function () {
+                if (!(KB.meta && KB.meta.tokenRequired)) return;
+                if (!sessionStorage.getItem('kb-token')) {
+                    showNotification('当前会话没有记住令牌');
+                    return;
+                }
+                if (!confirm('清除这个浏览器记住的写令牌？\n下次保存时需要重新输入。')) return;
+                KB.forgetToken();
+                showNotification('已清除写令牌，下次保存会重新询问');
+            });
+        }
+
         // 直接编辑：输入后把渲染态反序列化回 Markdown，保持源码同步
         // Markdown 快捷输入：行首写 # / - / 1. / > / ``` 后按空格即成形
         DOM.editorWysiwyg.addEventListener('keydown', mdHandleSpaceKey);
@@ -1216,15 +1230,20 @@
     function updateModeBadge() {
         var el = DOM.modeBadge;
         if (!el) return;
+        var locked = !!(KB.meta && KB.meta.tokenRequired);
         if (KB.mode === 'api') {
-            el.textContent = '📁 磁盘文件';
-            el.title = '已连接本地服务：笔记来自 notes/*.md，可直接编辑并保存回磁盘';
-            el.className = 'mode-badge mode-badge-live';
+            el.textContent = locked ? '📁 磁盘文件 🔒' : '📁 磁盘文件';
+            el.title = locked
+                ? '服务器启用了写令牌。当前浏览器会话已记住令牌，点这里可以清除（关掉标签页也会自动失效）。'
+                : '已连接本地服务：笔记来自 notes/*.md，可直接编辑并保存回磁盘';
+            el.className = 'mode-badge mode-badge-live' + (locked ? ' mode-badge-locked' : '');
+            el.style.cursor = locked ? 'pointer' : '';
             if (DOM.newNoteBtn) DOM.newNoteBtn.disabled = false;
         } else {
             el.textContent = '📦 内嵌只读';
             el.title = '未连接本地服务：使用 data.js 内嵌数据（只读）';
             el.className = 'mode-badge mode-badge-embed';
+            el.style.cursor = '';
             if (DOM.newNoteBtn) DOM.newNoteBtn.disabled = true;
         }
     }

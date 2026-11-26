@@ -13,6 +13,7 @@
 const KB = {
     mode: 'embedded',        // 'api' | 'embedded'
     notes: [],               // [{id,title,category,tags,updateTime,content,path}]
+    meta: null,              // 服务端权限信息 {tokenRequired, readOnlyAll, lan}
     apiBase: 'api/',
     token: null,
 
@@ -20,6 +21,16 @@ const KB = {
        初始化
        --------------------------------------------------------- */
     async init() {
+        // 安全迁移：老版本把写令牌永久存在 localStorage 里，
+        // 这里改成只存当前会话（sessionStorage），并清掉永久副本。
+        try {
+            var legacy = localStorage.getItem('kb-token');
+            if (legacy) {
+                sessionStorage.setItem('kb-token', legacy);
+                localStorage.removeItem('kb-token');
+            }
+        } catch (e) { }
+
         if (!/^https?:$/.test(location.protocol)) {
             this.mode = 'embedded';
             this.notes = this.embeddedNotes();
@@ -46,6 +57,7 @@ const KB = {
             }));
             this.mode = 'api';
             this.notes = notes;
+            try { this.meta = await this.request('meta'); } catch (e) { this.meta = null; }
         } catch (e) {
             console.warn('[KB] 服务端加载失败，回落到内嵌数据：', e);
             this.mode = 'embedded';
@@ -79,9 +91,22 @@ const KB = {
 
     headers() {
         var h = {};
-        var t = this.token || localStorage.getItem('kb-token');
+        // 只读当前会话里的令牌：关掉标签页就失效，不会永久免密
+        var t = this.token || sessionStorage.getItem('kb-token');
         if (t) h['X-KB-Token'] = t;
         return h;
+    },
+
+    rememberToken(t) {
+        this.token = t;
+        try { sessionStorage.setItem('kb-token', t); } catch (e) { }
+        try { localStorage.removeItem('kb-token'); } catch (e) { }
+    },
+
+    forgetToken() {
+        this.token = null;
+        try { sessionStorage.removeItem('kb-token'); } catch (e) { }
+        try { localStorage.removeItem('kb-token'); } catch (e) { }
     },
 
     /* ---------------------------------------------------------
@@ -111,8 +136,7 @@ const KB = {
         if (res.status === 401) {
             var t = prompt('服务器启用了写令牌，请输入（启动参数 --token=xxx）：');
             if (t) {
-                localStorage.setItem('kb-token', t);
-                this.token = t;
+                this.rememberToken(t);
                 return this.save(note);
             }
             throw new Error('需要写令牌，已取消保存');
