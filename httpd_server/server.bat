@@ -55,7 +55,14 @@ if "!NEED_ADMIN!"=="1" if "!IS_ADMIN!"=="False" (
         echo  端口 !PORT! 属于特权端口，正在申请管理员权限...
     )
     echo.
-    powershell.exe -NoProfile -Command "Start-Process cmd.exe -ArgumentList '/c','\"%~f0\"','%*' -Verb RunAs"
+    set "SW="
+    if defined LAN      set "SW=--lan"
+    if defined READONLY set "SW=!SW! --readonly"
+    if defined TOKEN    set "SW=!SW! --token=%TOKEN%"
+    rem   注意：%~dp0 末尾带反斜杠，直接放进引号会吃掉闭合引号（Windows 命令行转义坑）
+    set "SDIR=%~dp0"
+    if "!SDIR:~-1!"=="\" set "SDIR=!SDIR:~0,-1!"
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0elevate.ps1" -ScriptDir "!SDIR!" -Port %PORT% -Directory "%DIRECTORY%" -Switches "!SW!"
     exit /b
 )
 
