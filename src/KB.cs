@@ -8,6 +8,7 @@ using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
@@ -24,6 +25,7 @@ namespace MyNotes
         public string ConfigPath = "";
         public string NotesOverride = "";   // 可选：指向别处的笔记目录
         public bool Log = true;             // 是否写日志
+        public bool Hide = false;           // 无控制台窗口运行
     }
 
     internal sealed class NoteMeta
@@ -47,7 +49,14 @@ namespace MyNotes
         private static readonly Dictionary<string, string> AssetETag =
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         private static volatile bool Stopping = false;
+        private static volatile bool RestartRequested = false;
+        private static string[] OriginalArgs = new string[0];
         private static TcpListener Listener = null;
+
+        [DllImport("kernel32.dll")]
+        private static extern IntPtr GetConsoleWindow();
+        [DllImport("user32.dll")]
+        private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 
         private static int Main(string[] args)
         {
@@ -61,6 +70,7 @@ namespace MyNotes
 
             try
             {
+                OriginalArgs = args ?? new string[0];
                 Cfg.ConfigPath = Path.Combine(ExeDir, "config.txt");
                 // 顺序很重要：先读配置文件，再用命令行覆盖。
                 // 但 --config 必须最先处理，才能读对文件。
@@ -188,6 +198,7 @@ namespace MyNotes
             Console.WriteLine("    --token=xxx       写接口令牌");
             Console.WriteLine("    --notes path      指定笔记目录（默认 exe 同级 notes）");
             Console.WriteLine("    --log / --no-log  是否写日志（默认写，日志在 log 目录）");
+            Console.WriteLine("    --hide            隐藏控制台窗口，后台运行（也可用 config 里 hide=true）");
             Console.WriteLine("    --open            启动后自动打开浏览器");
             Console.WriteLine("    --config path     使用指定的配置文件");
             Console.WriteLine("    -h, --help        显示本帮助");
@@ -198,10 +209,11 @@ namespace MyNotes
             Console.WriteLine();
             WriteColor("  日志", ConsoleColor.White);
             Console.WriteLine("    自动写入 exe 同级的 log 目录，单个文件满 10 MB 自动滚动；");
-            Console.WriteLine("    当前文件 kb.log，滚动后旧文件为 kb-2.log。");
+            Console.WriteLine("    当前文件 mynotes.log，滚动后旧文件为 mynotes-2.log。");
             Console.WriteLine();
             WriteColor("  停止服务", ConsoleColor.White);
             Console.WriteLine("    在窗口按 Q 或 Esc，或按 Ctrl+C。");
+            Console.WriteLine("    隐藏控制台后，可用网页右上角的「重启 / 停止」按钮（仅本机可见）。");
             Console.WriteLine();
         }
 
@@ -243,6 +255,9 @@ namespace MyNotes
                 if (a.Equals("--noopen", StringComparison.OrdinalIgnoreCase)) { Cfg.Open = false; continue; }
                 if (a.Equals("--log", StringComparison.OrdinalIgnoreCase)) { Cfg.Log = true; continue; }
                 if (a.Equals("--no-log", StringComparison.OrdinalIgnoreCase)) { Cfg.Log = false; continue; }
+                if (a.Equals("--hide", StringComparison.OrdinalIgnoreCase) ||
+                    a.Equals("--silent", StringComparison.OrdinalIgnoreCase) ||
+                    a.Equals("--background", StringComparison.OrdinalIgnoreCase)) { Cfg.Hide = true; continue; }
 
                 if (a.StartsWith("--token=", StringComparison.OrdinalIgnoreCase))
                 {
@@ -324,6 +339,7 @@ namespace MyNotes
                 else if (key == "open") { Cfg.Open = ParseBool(val); }
                 else if (key == "notes") { Cfg.NotesOverride = val; }
                 else if (key == "log") { Cfg.Log = ParseBool(val); }
+                else if (key == "hide") { Cfg.Hide = ParseBool(val); }
             }
         }
 
@@ -381,8 +397,12 @@ namespace MyNotes
             sb.AppendLine("open=false");
             sb.AppendLine();
             sb.AppendLine("# 是否写日志到 log 目录：true / false");
-            sb.AppendLine("# 单个日志满 10 MB 会自动滚动（kb.log -> kb-2.log）");
+            sb.AppendLine("# 单个日志满 10 MB 会自动滚动（mynotes.log -> mynotes-2.log）");
             sb.AppendLine("log=true");
+            sb.AppendLine();
+            sb.AppendLine("# 是否隐藏控制台窗口（后台运行）：true / false");
+            sb.AppendLine("# 隐藏后通过网页右上角的「重启 / 停止」按钮操作");
+            sb.AppendLine("hide=false");
             return sb.ToString();
         }
 
@@ -688,29 +708,7 @@ namespace MyNotes
 
         private static int RunServer()
         {
-            IPAddress addr = Cfg.Bind == "lan" ? IPAddress.Any : IPAddress.Loopback;
-            try
-            {
-                Listener = new TcpListener(addr, Cfg.Port);
-                Listener.Start();
-            }
-            catch (Exception ex)
-            {
-                WriteColor("  无法监听端口 " + Cfg.Port + "：" + ex.Message, ConsoleColor.Red);
-                WriteColor("  端口可能被占用，换一个试试：" + ExeDisplayName() + " 8081", ConsoleColor.Yellow);
-                Log.Error("监听端口失败 " + Cfg.Port + " : " + ex.Message);
-                return 1;
-            }
-
-            PrintBanner();
-            Log.Info("服务已启动 http://127.0.0.1:" + Cfg.Port + "/  监听=" + addr.ToString());
-
-            if (Cfg.Open) TryOpenBrowser();
-
-            Thread worker = new Thread(AcceptLoop);
-            worker.IsBackground = true;
-            worker.Start();
-
+            // Ctrl+C 只注册一次（重启时不要重复挂）
             ConsoleCancelEventHandler cancelHandler = delegate(object sender, ConsoleCancelEventArgs e)
             {
                 e.Cancel = true;
@@ -718,25 +716,120 @@ namespace MyNotes
             };
             Console.CancelKeyPress += cancelHandler;
 
-            while (!Stopping)
+            bool firstRun = true;
+            while (true)
+            {
+                RestartRequested = false;
+                Stopping = false;
+
+                IPAddress addr = Cfg.Bind == "lan" ? IPAddress.Any : IPAddress.Loopback;
+                // 首次启动只试一次（端口占用要立刻报错）；
+                // 重启时旧连接可能还没释放，重试几秒
+                if (!TryStartListener(addr, !firstRun)) return 1;
+                firstRun = false;
+
+                PrintBanner();
+                Log.Info("服务已启动 http://127.0.0.1:" + Cfg.Port + "/  监听=" + addr.ToString());
+
+                if (Cfg.Hide)
+                {
+                    HideConsoleWindow();
+                    Log.Info("已隐藏控制台窗口（后台运行）");
+                }
+
+                if (Cfg.Open) TryOpenBrowser();
+
+                Thread worker = new Thread(AcceptLoop);
+                worker.IsBackground = true;
+                worker.Start();
+
+                while (!Stopping)
+                {
+                    try
+                    {
+                        if (Console.KeyAvailable)
+                        {
+                            ConsoleKeyInfo k = Console.ReadKey(true);
+                            if (k.Key == ConsoleKey.Q || k.Key == ConsoleKey.Escape) Stopping = true;
+                        }
+                    }
+                    catch { Thread.Sleep(150); }
+                    Thread.Sleep(100);
+                }
+
+                try { Listener.Stop(); } catch { }
+                Thread.Sleep(250);   // 给系统一点时间释放端口
+
+                if (RestartRequested)
+                {
+                    Console.WriteLine();
+                    WriteColor("  正在重启…", ConsoleColor.Yellow);
+                    Log.Info("==== 重启 ====");
+                    ReloadConfig();
+                    continue;
+                }
+
+                Console.WriteLine();
+                WriteColor("  已停止。", ConsoleColor.Green);
+                Log.Info("==== 停止 ====");
+                return 0;
+            }
+        }
+
+        private static bool TryStartListener(IPAddress addr, bool allowRetry)
+        {
+            int attempts = allowRetry ? 15 : 1;
+            Exception last = null;
+            for (int i = 0; i < attempts; i++)
             {
                 try
                 {
-                    if (Console.KeyAvailable)
-                    {
-                        ConsoleKeyInfo k = Console.ReadKey(true);
-                        if (k.Key == ConsoleKey.Q || k.Key == ConsoleKey.Escape) Stopping = true;
-                    }
+                    Listener = new TcpListener(addr, Cfg.Port);
+                    Listener.Start();
+                    return true;
                 }
-                catch { Thread.Sleep(150); }
-                Thread.Sleep(100);
+                catch (Exception ex)
+                {
+                    last = ex;
+                    if (i < attempts - 1) Thread.Sleep(200);
+                }
             }
+            WriteColor("  无法监听端口 " + Cfg.Port + "：" + last.Message, ConsoleColor.Red);
+            WriteColor("  端口可能被占用，换一个试试：" + ExeDisplayName() + " 8081", ConsoleColor.Yellow);
+            Log.Error("监听端口失败 " + Cfg.Port + " : " + last.Message);
+            return false;
+        }
 
-            try { Listener.Stop(); } catch { }
-            Console.WriteLine();
-            WriteColor("  已停止。", ConsoleColor.Green);
-            Log.Info("==== 停止 ====");
-            return 0;
+        /* 重启时重新读取 config.txt（改了配置不用手动退出重开） */
+        private static void ReloadConfig()
+        {
+            try
+            {
+                ResetDefaults();
+                Cfg.ConfigPath = Path.Combine(ExeDir, "config.txt");
+                PreScanConfigPath(OriginalArgs);
+                LoadConfigFile();
+                ParseArgs(OriginalArgs);   // 重新套用命令行覆盖，否则端口会跳回默认值
+                ApplyNotesDir();
+                Log.Info("已重新读取配置：端口=" + Cfg.Port + " 绑定=" + Cfg.Bind
+                         + " 权限=" + Cfg.Access + " 令牌=" + (Cfg.Token.Length > 0 ? "启用" : "关闭"));
+            }
+            catch (Exception ex)
+            {
+                Log.Error("重新读取配置失败：" + ex.Message);
+            }
+        }
+
+        private static void ResetDefaults()
+        {
+            Cfg.Port = 8080;
+            Cfg.Bind = "local";
+            Cfg.Access = "readwrite";
+            Cfg.Token = "";
+            Cfg.Open = false;
+            Cfg.NotesOverride = "";
+            Cfg.Log = true;
+            Cfg.Hide = false;
         }
 
         private static void AcceptLoop()
@@ -824,6 +917,12 @@ namespace MyNotes
             {
                 if (method != "POST") return SendError(ns, 405, "该接口只接受 POST。");
                 return HandleSave(ns, headers, body, isLocal, ep);
+            }
+
+            if (path == "/api/control")
+            {
+                if (method != "POST") return SendError(ns, 405, "该接口只接受 POST。");
+                return HandleControl(ns, headers, body, isLocal);
             }
 
             if (path.StartsWith("/notes/", StringComparison.OrdinalIgnoreCase))
@@ -931,6 +1030,52 @@ namespace MyNotes
                 if (!ok) return false;
             }
             return true;
+        }
+
+        /* 控制接口：停止 / 重启。只允许本机（127.0.0.1）调用。 */
+        private static int HandleControl(NetworkStream ns, Dictionary<string, string> headers,
+                                         byte[] body, bool isLocal)
+        {
+            if (!isLocal)
+            {
+                Log.Warn("拒绝控制请求（非本机）");
+                return SendError(ns, 403, "只有本机（127.0.0.1）可以控制服务。");
+            }
+            if (!IsSameOrigin(headers))
+            {
+                Log.Warn("拒绝控制请求（来源不合法）");
+                return SendError(ns, 403, "请求来源不合法。");
+            }
+
+            string json = Encoding.UTF8.GetString(body);
+            string action = JsonGetString(json, "action");
+            if (string.IsNullOrEmpty(action)) return SendError(ns, 400, "缺少 action 字段。");
+            action = action.Trim().ToLowerInvariant();
+
+            if (action != "stop" && action != "restart")
+                return SendError(ns, 400, "未知的 action：" + action);
+
+            Log.Info("收到控制指令：" + action);
+
+            // 先回响应，再停服务，避免浏览器拿到连接错误
+            Send(ns, 200, "OK", "application/json; charset=utf-8",
+                 Encoding.UTF8.GetBytes("{\"ok\":true,\"action\":\"" + action + "\"}"));
+
+            if (action == "restart") RestartRequested = true;
+            Stopping = true;
+            return 200;
+        }
+
+        /* 简单防 CSRF：浏览器带了 Origin 就必须是本机地址 */
+        private static bool IsSameOrigin(Dictionary<string, string> headers)
+        {
+            string origin;
+            if (headers == null || !headers.TryGetValue("Origin", out origin) || string.IsNullOrEmpty(origin))
+                return true;
+
+            string p = Cfg.Port.ToString(CultureInfo.InvariantCulture);
+            return origin == "http://127.0.0.1:" + p
+                || origin == "http://localhost:" + p;
         }
 
         private static int ServeNoteFile(NetworkStream ns, string name)
@@ -1168,6 +1313,17 @@ namespace MyNotes
             catch { }
         }
 
+        /* 隐藏控制台窗口：进程继续在后台跑，通过网页按钮控制 */
+        private static void HideConsoleWindow()
+        {
+            try
+            {
+                IntPtr h = GetConsoleWindow();
+                if (h != IntPtr.Zero) ShowWindow(h, 0); // SW_HIDE
+            }
+            catch { }
+        }
+
         private static string VersionText()
         {
             try
@@ -1232,8 +1388,8 @@ namespace MyNotes
             try
             {
                 Directory.CreateDirectory(dir);
-                CurrentPath = Path.Combine(dir, "kb.log");
-                RotatedPath = Path.Combine(dir, "kb-2.log");
+                CurrentPath = Path.Combine(dir, "mynotes.log");
+                RotatedPath = Path.Combine(dir, "mynotes-2.log");
                 CurrentSize = File.Exists(CurrentPath) ? new FileInfo(CurrentPath).Length : 0;
                 Enabled = true;
                 return true;

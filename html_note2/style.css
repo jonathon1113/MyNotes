@@ -1230,6 +1230,23 @@ body {
 .btn-new-note:hover { background: var(--accent); color: #fff; }
 .btn-new-note:disabled { opacity: .45; cursor: not-allowed; background: var(--bg-secondary); color: var(--text-tertiary); border-color: var(--border-color); }
 
+/* 服务控制按钮（仅本机可见） */
+.btn-ctl {
+    font: inherit;
+    font-size: 12.5px;
+    padding: 5px 10px;
+    border: 1px solid var(--border-color-strong);
+    border-radius: var(--radius-sm);
+    background: var(--bg-secondary);
+    color: var(--text-secondary);
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all var(--transition-fast);
+}
+.btn-ctl:hover { border-color: var(--accent); color: var(--accent); }
+.btn-ctl.danger:hover { border-color: #e03131; color: #e03131; }
+.btn-ctl:disabled { opacity: .5; cursor: not-allowed; }
+
 /* ============================================================
    启动加载层
    ============================================================ */

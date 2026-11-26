@@ -46,6 +46,8 @@
         hljsDarkTheme: document.getElementById('hljs-dark-theme'),
         modeBadge: document.getElementById('mode-badge'),
         newNoteBtn: document.getElementById('btn-new-note'),
+        btnRestart: document.getElementById('btn-restart'),
+        btnStop: document.getElementById('btn-stop'),
         bootOverlay: document.getElementById('boot-overlay'),
         bootSpinner: document.getElementById('boot-spinner'),
         bootText: document.getElementById('boot-text'),
@@ -1174,6 +1176,10 @@
         // 新建笔记
         if (DOM.newNoteBtn) DOM.newNoteBtn.addEventListener('click', openNewEditor);
 
+        // 重启 / 停止服务（仅本机）
+        if (DOM.btnRestart) DOM.btnRestart.addEventListener('click', function () { controlServer('restart'); });
+        if (DOM.btnStop) DOM.btnStop.addEventListener('click', function () { controlServer('stop'); });
+
         // 点模式徽章可以清除当前会话记住的写令牌
         if (DOM.modeBadge) {
             DOM.modeBadge.addEventListener('click', function () {
@@ -1291,6 +1297,96 @@
         };
     }
 
+    /* =========================================================
+       服务控制（停止 / 重启），仅本机地址可用
+       ========================================================= */
+    async function controlServer(action) {
+        if (action === 'stop') {
+            if (!confirm('确定要停止服务吗？\n停止后需要重新运行 exe 才能恢复。')) return;
+        } else {
+            if (!confirm('确定要重启服务吗？\n会重新读取 config.txt。')) return;
+        }
+
+        var btn = action === 'stop' ? DOM.btnStop : DOM.btnRestart;
+        if (btn) btn.disabled = true;
+
+        try {
+            var res = await KB.fetchWithTimeout('api/control', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action: action })
+            }, 10000);
+            if (!res.ok) {
+                var msg = 'HTTP ' + res.status;
+                try { var j = await res.json(); if (j && j.error) msg = j.error; } catch (e) { }
+                throw new Error(msg);
+            }
+        } catch (e) {
+            if (btn) btn.disabled = false;
+            showNotification('操作失败：' + e.message);
+            return;
+        }
+
+        if (action === 'stop') {
+            showStoppedScreen();
+        } else {
+            showRestartingScreen();
+            pollUntilBack();
+        }
+    }
+
+    function showStoppedScreen() {
+        if (!DOM.bootOverlay) return;
+        DOM.bootOverlay.classList.remove('hidden');
+        DOM.bootOverlay.classList.add('error');
+        if (DOM.bootSpinner) DOM.bootSpinner.classList.add('hidden');
+        if (DOM.bootText) DOM.bootText.textContent = '服务已停止';
+        if (DOM.bootDetail) {
+            DOM.bootDetail.innerHTML = '这一页可以关掉了。<br><br>要重新使用，再次运行 <b>exe</b> 即可。';
+        }
+        if (DOM.bootRetry) DOM.bootRetry.style.display = 'none';
+    }
+
+    function showRestartingScreen() {
+        if (!DOM.bootOverlay) return;
+        DOM.bootOverlay.classList.remove('hidden');
+        DOM.bootOverlay.classList.remove('error');
+        if (DOM.bootSpinner) DOM.bootSpinner.classList.remove('hidden');
+        if (DOM.bootText) DOM.bootText.textContent = '正在重启服务…';
+        if (DOM.bootDetail) DOM.bootDetail.textContent = '正在重新读取配置文件并恢复监听';
+        if (DOM.bootRetry) DOM.bootRetry.style.display = 'none';
+    }
+
+    /* 重启后轮询等待服务恢复，再刷新页面 */
+    function pollUntilBack() {
+        var tries = 0;
+        var timer = setInterval(function () {
+            tries++;
+            var xhr = new XMLHttpRequest();
+            xhr.open('GET', 'api/meta?t=' + Date.now(), true);
+            xhr.timeout = 2000;
+            xhr.onload = function () {
+                if (xhr.status === 200) {
+                    clearInterval(timer);
+                    if (DOM.bootText) DOM.bootText.textContent = '重启完成，正在刷新…';
+                    setTimeout(function () { location.reload(); }, 400);
+                }
+            };
+            xhr.onerror = function () { };
+            xhr.ontimeout = function () { };
+            xhr.send();
+            if (tries > 40) {
+                clearInterval(timer);
+                if (DOM.bootText) DOM.bootText.textContent = '重启后未能连上服务';
+                if (DOM.bootDetail) DOM.bootDetail.textContent = '请检查日志目录里的 mynotes.log，或手动重新运行 exe。';
+                if (DOM.bootRetry) {
+                    DOM.bootRetry.style.display = 'inline-block';
+                    DOM.bootRetry.onclick = function () { location.reload(); };
+                }
+            }
+        }, 500);
+    }
+
     function updateModeBadge() {
         var el = DOM.modeBadge;
         if (!el) return;
@@ -1310,6 +1406,11 @@
             el.style.cursor = '';
             if (DOM.newNoteBtn) DOM.newNoteBtn.disabled = true;
         }
+
+        // 重启 / 停止只对本机开放（服务端也会再校验一次来源）
+        var showCtl = !!(KB.mode === 'api' && KB.meta && KB.meta.localClient);
+        if (DOM.btnRestart) DOM.btnRestart.style.display = showCtl ? 'inline-block' : 'none';
+        if (DOM.btnStop) DOM.btnStop.style.display = showCtl ? 'inline-block' : 'none';
     }
 
     function openEditor(note) {
