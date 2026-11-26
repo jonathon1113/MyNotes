@@ -89,14 +89,23 @@ const KB = {
        --------------------------------------------------------- */
     async save(note) {
         if (this.mode !== 'api') throw new Error('当前是内嵌只读模式，无法保存');
-        if (!note.path) throw new Error('该笔记没有对应磁盘文件，无法保存');
+
+        // 新建笔记时 path 为空 —— 由标题推导文件名（服务端只接受 notes/*.md）
+        var path = note.path;
+        if (!path) {
+            var base = String(note.id || note.title || 'note')
+                .trim()
+                .replace(/[\\/:*?"<>|]/g, '')
+                .replace(/\s+/g, '-') || 'note';
+            path = 'notes/' + base + '.md';
+        }
 
         var content = this.buildFrontmatter(note) + '\n' + String(note.content || '').replace(/^\n+/, '');
 
         var res = await fetch(this.apiBase + 'save', {
             method: 'POST',
             headers: Object.assign({ 'Content-Type': 'application/json' }, this.headers()),
-            body: JSON.stringify({ path: note.path, content: content })
+            body: JSON.stringify({ path: path, content: content })
         });
 
         if (res.status === 401) {
@@ -114,6 +123,7 @@ const KB = {
             throw new Error(msg + '（HTTP ' + res.status + '）');
         }
         note.updateTime = new Date().toISOString().slice(0, 10);
+        note.path = path;
         return res.json();
     },
 

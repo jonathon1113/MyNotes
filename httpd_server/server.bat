@@ -85,7 +85,7 @@ if errorlevel 1 (
     echo   服务器启动失败
     echo  ============================================================
     echo   常见原因：
-    echo     1. 端口 !PORT! 已被占用   -> 换一个：server.bat 8081
+    echo     1. 端口 !PORT! 已被占用   -^> 换一个：server.bat 8081
     echo     2. 目录不存在：!DIRECTORY!
     echo.
     pause

@@ -45,6 +45,7 @@
         hljsLightTheme: document.getElementById('hljs-light-theme'),
         hljsDarkTheme: document.getElementById('hljs-dark-theme'),
         modeBadge: document.getElementById('mode-badge'),
+        newNoteBtn: document.getElementById('btn-new-note'),
         editorPanel: document.getElementById('editor-panel'),
         editorTitle: document.getElementById('editor-title'),
         editorCategory: document.getElementById('editor-category'),
@@ -54,8 +55,11 @@
         editorSave: document.getElementById('editor-save'),
         editorCancel: document.getElementById('editor-cancel'),
         editorWysiwyg: document.getElementById('editor-wysiwyg'),
+        editorSourceWrap: document.getElementById('editor-source-wrap'),
+        editorSourcePreview: document.getElementById('editor-source-preview'),
         tabWysiwyg: document.getElementById('tab-wysiwyg'),
-        tabSource: document.getElementById('tab-source')
+        tabSource: document.getElementById('tab-source'),
+        categoryList: document.getElementById('category-list')
     };
 
     /* ========================================
@@ -70,6 +74,7 @@
         //   file://     -> 回落到 data.js 内嵌数据（只读）
         await KB.init();
         updateModeBadge();
+        populateCategoryList();
 
         // 渲染目录树和标签
         renderTree();
@@ -1098,9 +1103,24 @@
         DOM.tabWysiwyg.addEventListener('click', function () { switchEditorTab('wysiwyg'); });
         DOM.tabSource.addEventListener('click', function () { switchEditorTab('source'); });
 
+        // 新建笔记
+        if (DOM.newNoteBtn) DOM.newNoteBtn.addEventListener('click', openNewEditor);
+
         // 直接编辑：输入后把渲染态反序列化回 Markdown，保持源码同步
-        DOM.editorWysiwyg.addEventListener('input', function () {
+        // Markdown 快捷输入：行首写 # / - / 1. / > / ``` 后按空格即成形
+        DOM.editorWysiwyg.addEventListener('keydown', mdHandleSpaceKey);
+
+        // 源码视图：左边输入，右边实时预览
+        DOM.editorBody.addEventListener('input', function () {
+            if (!editing || editing.tab !== 'source') return;
+            if (editing.previewTimer) clearTimeout(editing.previewTimer);
+            editing.previewTimer = setTimeout(renderSourcePreview, 250);
+        });
+
+        DOM.editorWysiwyg.addEventListener('input', function (e) {
             if (!editing) return;
+            normalizeEditorBlocks();
+            mdInline(e);
             if (editing.syncTimer) clearTimeout(editing.syncTimer);
             editing.syncTimer = setTimeout(function () {
                 var md = wysiwygToMarkdown();
@@ -1133,7 +1153,15 @@
                 var targetId = link.getAttribute('href').slice(1);
                 var targetEl = document.getElementById(targetId);
                 if (targetEl) {
-                    targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    // 只滚动内容区，且留出 12px 呼吸空间。
+                    // 之前用 scrollIntoView 会连带滚动整个窗口，
+                    // 结果标题被固定顶栏压住一部分。
+                    var offset = 12;
+                    var top = targetEl.getBoundingClientRect().top
+                            - DOM.contentArea.getBoundingClientRect().top
+                            + DOM.contentArea.scrollTop
+                            - offset;
+                    DOM.contentArea.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
                 }
             }
         });
@@ -1158,10 +1186,12 @@
             el.textContent = '📁 磁盘文件';
             el.title = '已连接本地服务：笔记来自 notes/*.md，可直接编辑并保存回磁盘';
             el.className = 'mode-badge mode-badge-live';
+            if (DOM.newNoteBtn) DOM.newNoteBtn.disabled = false;
         } else {
             el.textContent = '📦 内嵌只读';
             el.title = '未连接本地服务：使用 data.js 内嵌数据（只读）';
             el.className = 'mode-badge mode-badge-embed';
+            if (DOM.newNoteBtn) DOM.newNoteBtn.disabled = true;
         }
     }
 
@@ -1170,8 +1200,10 @@
             showNotification('当前是内嵌只读模式，无法编辑');
             return;
         }
+        populateCategoryList();
         editing = {
             note: note,
+            isNew: false,
             title: note.title,
             category: note.category,
             tags: (note.tags || []).slice(),
@@ -1189,6 +1221,53 @@
         DOM.toc.style.display = 'none';
         DOM.editorPanel.style.display = 'block';
         DOM.editorWysiwyg.focus();
+    }
+
+    /* 新建笔记：分类可以直接输入一个新名字，即等于「新增分类」 */
+    function openNewEditor() {
+        if (KB.mode !== 'api') {
+            showNotification('当前是内嵌只读模式，无法新建。请先启动 server.bat');
+            return;
+        }
+        populateCategoryList();
+        var presetCategory = (AppState.currentNote && AppState.currentNote.category) || '未分类';
+        editing = {
+            note: null,
+            isNew: true,
+            title: '',
+            category: presetCategory,
+            tags: [],
+            content: '',
+            tab: 'wysiwyg',
+            syncTimer: null
+        };
+        DOM.editorTitle.value = '';
+        DOM.editorCategory.value = presetCategory;
+        DOM.editorTags.value = '';
+        DOM.editorBody.value = '';
+        DOM.editorPath.textContent = '新建笔记';
+        switchEditorTab('wysiwyg');
+        DOM.article.style.display = 'none';
+        DOM.toc.style.display = 'none';
+        DOM.editorPanel.style.display = 'block';
+        DOM.editorTitle.focus();
+    }
+
+    /* 分类下拉候选：来自现有笔记的 category，同时仍然允许自由输入 */
+    function populateCategoryList() {
+        if (!DOM.categoryList) return;
+        var seen = {};
+        var cats = [];
+        KB.notes.forEach(function (n) {
+            if (n.category && !seen[n.category]) {
+                seen[n.category] = true;
+                cats.push(n.category);
+            }
+        });
+        cats.sort();
+        DOM.categoryList.innerHTML = cats.map(function (c) {
+            return '<option value="' + escapeHtml(c) + '"></option>';
+        }).join('');
     }
 
     function closeEditor() {
@@ -1209,12 +1288,13 @@
                 if (md !== null) DOM.editorBody.value = md;
             }
             DOM.editorWysiwyg.style.display = 'none';
-            DOM.editorBody.style.display = 'block';
+            DOM.editorSourceWrap.style.display = 'grid';
+            renderSourcePreview();
             DOM.editorBody.focus();
         } else {
             // 切到渲染态前，按最新源码重绘
             markdownToWysiwyg(DOM.editorBody.value);
-            DOM.editorBody.style.display = 'none';
+            DOM.editorSourceWrap.style.display = 'none';
             DOM.editorWysiwyg.style.display = 'block';
             DOM.editorWysiwyg.focus();
         }
@@ -1223,9 +1303,20 @@
         DOM.tabSource.classList.toggle('active', tab === 'source');
     }
 
+    /* 源码视图右侧的实时预览 */
+    function renderSourcePreview() {
+        if (!DOM.editorSourcePreview) return;
+        var html = renderMarkdown(protectKaTeX(DOM.editorBody.value || ''));
+        DOM.editorSourcePreview.innerHTML = html;
+        DOM.editorSourcePreview.querySelectorAll('[id]').forEach(function (n) { n.removeAttribute('id'); });
+        DOM.editorSourcePreview.querySelectorAll('li:has(input[type="checkbox"])').forEach(function (li) {
+            li.classList.add('task-list-item');
+        });
+        renderMermaidIn(DOM.editorSourcePreview);
+    }
+
     async function saveEditor() {
         if (!editing) return;
-        var target = editing.note;
         if (editing.syncTimer) { clearTimeout(editing.syncTimer); editing.syncTimer = null; }
         // 保存内容以当前视图为准
         var content = DOM.editorBody.value;
@@ -1233,11 +1324,48 @@
             var md = wysiwygToMarkdown();
             if (md !== null) { content = md; DOM.editorBody.value = md; }
         }
+        var title = DOM.editorTitle.value.trim() || '未命名';
+        var category = DOM.editorCategory.value.trim() || '未分类';
+        var tags = DOM.editorTags.value.split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+
+        // ---- 新建笔记 ----
+        if (editing.isNew) {
+            var newNote = {
+                id: slugify(title),
+                title: title,
+                category: category,
+                tags: tags,
+                updateTime: new Date().toISOString().slice(0, 10),
+                content: content,
+                path: null
+            };
+            DOM.editorSave.disabled = true;
+            try {
+                await KB.save(newNote);
+                await KB.init();
+                renderTree();
+                renderTagFilter();
+                updateNoteCount();
+                populateCategoryList();
+                closeEditor();
+                var created = KB.notes.find(function (n) { return n.id === newNote.id; });
+                if (created) openNote(created);
+                showNotification('✓ 已新建：' + newNote.path);
+            } catch (e) {
+                showNotification('新建失败：' + e.message);
+            } finally {
+                DOM.editorSave.disabled = false;
+            }
+            return;
+        }
+
+        // ---- 编辑已有笔记 ----
+        var target = editing.note;
         var draft = {
             id: target.id,
-            title: DOM.editorTitle.value.trim() || target.title,
-            category: DOM.editorCategory.value.trim() || '未分类',
-            tags: DOM.editorTags.value.split(',').map(function (s) { return s.trim(); }).filter(Boolean),
+            title: title,
+            category: category,
+            tags: tags,
             updateTime: target.updateTime,
             content: content,
             path: target.path
@@ -1377,6 +1505,210 @@
         renderMermaidIn(DOM.editorWysiwyg);
     }
 
+    /* =========================================================
+       直接编辑区的 Markdown 输入支持
+       让你在渲染态里也能像写 Markdown 一样输入
+       ========================================================= */
+    function mdCaretBlock() {
+        var sel = window.getSelection();
+        if (!sel.rangeCount || !sel.isCollapsed) return null;
+        var node = sel.anchorNode;
+        if (!node) return null;
+        var el = node.nodeType === 1 ? node : node.parentElement;
+        while (el && el !== DOM.editorWysiwyg) {
+            // DIV 是 Chrome 在 contenteditable 里换行时最常用的容器，必须一并识别
+            if (/^(P|H[1-6]|LI|BLOCKQUOTE|DIV)$/.test(el.tagName)) return el;
+            el = el.parentElement;
+        }
+        return null;
+    }
+
+    /* 空编辑器里直接打字时，浏览器会把文本挂在根节点上（没有 <p> 包裹），
+       导致块级 Markdown 语法无法识别。这里补一层 <p> 包裹。 */
+    function normalizeEditorBlocks() {
+        var root = DOM.editorWysiwyg;
+        if (!root) return;
+        var hasText = false, hasElement = false;
+        for (var i = 0; i < root.childNodes.length; i++) {
+            var n = root.childNodes[i];
+            if (n.nodeType === 3 && String(n.nodeValue || '').trim()) hasText = true;
+            if (n.nodeType === 1) hasElement = true;
+        }
+        if (!hasText || hasElement) return;
+        var p = document.createElement('p');
+        while (root.firstChild) p.appendChild(root.firstChild);
+        root.appendChild(p);
+        var sel = window.getSelection();
+        var r = document.createRange();
+        r.selectNodeContents(p);
+        r.collapse(false);
+        sel.removeAllRanges();
+        sel.addRange(r);
+    }
+
+    function mdTextBeforeCaret(block) {
+        var sel = window.getSelection();
+        if (!sel.rangeCount) return '';
+        try {
+            var r = sel.getRangeAt(0).cloneRange();
+            r.selectNodeContents(block);
+            r.setEnd(sel.anchorNode, sel.anchorOffset);
+            return r.toString();
+        } catch (e) {
+            return '';
+        }
+    }
+
+    function mdPlaceCaret(el) {
+        var sel = window.getSelection();
+        var r = document.createRange();
+        r.selectNodeContents(el);
+        r.collapse(false);
+        sel.removeAllRanges();
+        sel.addRange(r);
+    }
+
+    function mdReplaceBlock(block, newEl, caretTarget) {
+        block.parentNode.replaceChild(newEl, block);
+        mdPlaceCaret(caretTarget || newEl);
+    }
+
+    /* 删掉光标前 n 个字符（用于把 "- " 收敛成"已经是列表项"） */
+    function mdStripPrefix(len) {
+        var sel = window.getSelection();
+        if (!sel.rangeCount) return false;
+        var node = sel.anchorNode;
+        if (!node || node.nodeType !== 3) return false;
+        var start = sel.anchorOffset - len;
+        if (start < 0) return false;
+        node.deleteData(start, len);
+        var r = document.createRange();
+        r.setStart(node, start);
+        r.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(r);
+        return true;
+    }
+
+    /* 行首前缀 + 空格 → 块级元素 */
+    function mdHandleSpaceKey(e) {
+        if (e.key !== ' ' || !editing || editing.tab !== 'wysiwyg') return;
+        var block = mdCaretBlock();
+        if (!block) return;
+        if (block.closest('pre, code')) return;
+        var before = mdTextBeforeCaret(block);
+        var m;
+
+        if ((m = /^(#{1,6})$/.exec(before))) {
+            e.preventDefault();
+            var h = document.createElement('h' + m[1].length);
+            mdReplaceBlock(block, h, h);
+            markEditorDirty();
+            return;
+        }
+        if (/^[-*+]$/.test(before)) {
+            e.preventDefault();
+            // 已经在无序列表里：只要把 "-" 去掉继续写这一项，不要再嵌一层列表
+            if (block.tagName === 'LI' && block.parentElement && block.parentElement.tagName === 'UL') {
+                mdStripPrefix(before.length);
+                markEditorDirty();
+                return;
+            }
+            var ul = document.createElement('ul');
+            var li = document.createElement('li');
+            ul.appendChild(li);
+            mdReplaceBlock(block, ul, li);
+            markEditorDirty();
+            return;
+        }
+        if (/^\d+\.$/.test(before)) {
+            e.preventDefault();
+            // 已经在有序列表里：去掉 "1." 继续写这一项
+            if (block.tagName === 'LI' && block.parentElement && block.parentElement.tagName === 'OL') {
+                mdStripPrefix(before.length);
+                markEditorDirty();
+                return;
+            }
+            var ol = document.createElement('ol');
+            var oli = document.createElement('li');
+            ol.appendChild(oli);
+            mdReplaceBlock(block, ol, oli);
+            markEditorDirty();
+            return;
+        }
+        if (before === '>') {
+            e.preventDefault();
+            var bq = document.createElement('blockquote');
+            // 直接让光标落在 blockquote 里，避免多出一层空 p
+            mdReplaceBlock(block, bq, bq);
+            markEditorDirty();
+            return;
+        }
+        if (before === '```') {
+            e.preventDefault();
+            var pre = document.createElement('pre');
+            var code = document.createElement('code');
+            pre.appendChild(code);
+            mdReplaceBlock(block, pre, code);
+            markEditorDirty();
+            return;
+        }
+    }
+
+    /* 行内语法：**粗体** ~~删除~~ ==高亮== `代码` *斜体* */
+    function mdInline(e) {
+        if (!editing || editing.tab !== 'wysiwyg') return;
+        if (e && e.inputType && /^delete/i.test(e.inputType)) return;
+        var sel = window.getSelection();
+        if (!sel.rangeCount || !sel.isCollapsed) return;
+        var node = sel.anchorNode;
+        if (!node || node.nodeType !== 3) return;
+        if (node.parentElement && node.parentElement.closest('pre, code')) return;
+
+        var text = node.nodeValue || '';
+        var pos = sel.anchorOffset;
+        var head = text.slice(0, pos);
+        // 顺序很重要：** 必须排在 * 之前；斜体规则还要排除前面是星号的情况，
+        // 否则输入 "**粗体*" 的中途就会被当成斜体截胡。
+        var rules = [
+            { re: /\*\*([^*\n]+)\*\*$/, tag: 'strong', g: 1, lead: 0 },
+            { re: /~~([^~\n]+)~~$/, tag: 'del', g: 1, lead: 0 },
+            { re: /==([^=\n]+)==$/, tag: 'mark', g: 1, lead: 0 },
+            { re: /`([^`\n]+)`$/, tag: 'code', g: 1, lead: 0 },
+            { re: /(^|[^*])\*([^*\n]+)\*$/, tag: 'em', g: 2, lead: 1 }
+        ];
+        for (var i = 0; i < rules.length; i++) {
+            var m = rules[i].re.exec(head);
+            if (!m) continue;
+            var leadLen = (rules[i].lead && m[1]) ? m[1].length : 0;
+            var start = pos - m[0].length + leadLen;
+            var r = document.createRange();
+            try {
+                r.setStart(node, start);
+                r.setEnd(node, pos);
+            } catch (err) { return; }
+            r.deleteContents();
+            var el = document.createElement(rules[i].tag);
+            if (rules[i].tag === 'mark') el.className = 'md-highlight';
+            el.textContent = m[rules[i].g];
+            r.insertNode(el);
+            var after = document.createRange();
+            after.setStartAfter(el);
+            after.collapse(true);
+            sel.removeAllRanges();
+            sel.addRange(after);
+            markEditorDirty();
+            return;
+        }
+    }
+
+    /* 立刻回写一次源码，保证「源码」视图与直接编辑不脱节 */
+    function markEditorDirty() {
+        if (!editing) return;
+        var md = wysiwygToMarkdown();
+        if (md !== null) DOM.editorBody.value = md;
+    }
+
     /* ========================================
        工具函数
        ======================================== */
@@ -1387,6 +1719,15 @@
         // innerHTML 只转义 & < >，不转义引号 —— 必须补上，
         // 否则 id / category / tag 里的引号会破坏 data-* 属性边界。
         return div.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    /* 由标题生成文件名（服务端只接受 notes/ 下的 .md） */
+    function slugify(text) {
+        var s = String(text == null ? '' : text)
+            .trim()
+            .replace(/[\\/:*?"<>|]/g, '')
+            .replace(/\s+/g, '-');
+        return s || ('note-' + Date.now());
     }
 
     function cssEscape(value) {
