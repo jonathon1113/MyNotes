@@ -62,6 +62,7 @@
         editorSave: document.getElementById('editor-save'),
         editorCancel: document.getElementById('editor-cancel'),
         editorInsertImage: document.getElementById('editor-insert-image'),
+        imgCtl: document.getElementById('img-ctl'),
         editorWysiwyg: document.getElementById('editor-wysiwyg'),
         editorSourceWrap: document.getElementById('editor-source-wrap'),
         editorSourcePreview: document.getElementById('editor-source-preview'),
@@ -1161,6 +1162,7 @@
                 return;
             }
             if (e.key === 'Escape') {
+                if (DOM.imgCtl && DOM.imgCtl.style.display !== 'none') { hideImageCtl(); return; }
                 if (editing) { closeEditor(); return; }
                 closeSearchResults();
                 DOM.searchInput.blur();
@@ -1268,6 +1270,43 @@
                 inp.click();
             });
         }
+
+        // 点图片出现尺寸工具条
+        DOM.editorWysiwyg.addEventListener('click', function (e) {
+            if (!editing) return;
+            var t = e.target;
+            if (t && t.tagName === 'IMG') {
+                e.preventDefault();
+                showImageCtl(t);
+            } else {
+                hideImageCtl();
+            }
+        });
+
+        // 尺寸按钮
+        if (DOM.imgCtl) {
+            DOM.imgCtl.addEventListener('click', function (e) {
+                var btn = e.target.closest('.img-ctl-btn');
+                if (!btn) return;
+                e.preventDefault();
+                e.stopPropagation();
+                applyImageWidth(btn.getAttribute('data-w') || '');
+            });
+        }
+
+        // 点到别处或滚动时收起工具条
+        document.addEventListener('mousedown', function (e) {
+            if (!DOM.imgCtl || DOM.imgCtl.style.display === 'none') return;
+            if (DOM.imgCtl.contains(e.target)) return;
+            if (e.target && e.target.tagName === 'IMG') return;
+            hideImageCtl();
+        });
+        DOM.contentArea.addEventListener('scroll', function () {
+            if (DOM.imgCtl && DOM.imgCtl.style.display !== 'none') hideImageCtl();
+        });
+        window.addEventListener('resize', function () {
+            if (DOM.imgCtl && DOM.imgCtl.style.display !== 'none') hideImageCtl();
+        });
 
         // 内容区滚动事件
         DOM.contentArea.addEventListener('scroll', function () {
@@ -1745,6 +1784,20 @@
             }
         });
 
+        // 图片：带尺寸的写成 HTML，保持比例；100% 或无尺寸仍写标准 Markdown
+        td.addRule('imageWithSize', {
+            filter: 'img',
+            replacement: function (content, node) {
+                var src = node.getAttribute('src') || '';
+                // marked 会把中文路径编码成 %E7%A4%BA...，转回 Markdown 时还原成可读形式
+                try { src = decodeURIComponent(src); } catch (e) { }
+                var alt = (node.getAttribute('alt') || '').replace(/"/g, '&quot;');
+                var w = node.getAttribute('width') || '';
+                if (!w || w === '100%') return '![' + alt + '](' + src + ')';
+                return '<img src="' + src + '" alt="' + alt + '" width="' + w + '">';
+            }
+        });
+
         turndownService = td;
         return td;
     }
@@ -2059,6 +2112,62 @@
             ta.focus();
             renderSourcePreview();
         }
+    }
+
+    /* =========================================================
+       图片尺寸：点一下图片，出现 25% / 50% / 75% / 100% / 自适应
+       ========================================================= */
+    var ctlImage = null;
+
+    function showImageCtl(img) {
+        if (!DOM.imgCtl || !img) return;
+        ctlImage = img;
+        var old = DOM.editorWysiwyg.querySelectorAll('img.img-selected');
+        for (var i = 0; i < old.length; i++) old[i].classList.remove('img-selected');
+        img.classList.add('img-selected');
+
+        var r = img.getBoundingClientRect();
+        DOM.imgCtl.style.display = 'flex';
+        var barW = DOM.imgCtl.offsetWidth || 300;
+        var left = r.left + (r.width - barW) / 2;
+        if (left < 8) left = 8;
+        if (left + barW > window.innerWidth - 8) left = window.innerWidth - barW - 8;
+        var top = r.top - DOM.imgCtl.offsetHeight - 8;
+        if (top < 8) top = r.bottom + 8;
+        DOM.imgCtl.style.left = left + 'px';
+        DOM.imgCtl.style.top = top + 'px';
+
+        var cur = img.getAttribute('width') || '';
+        var btns = DOM.imgCtl.querySelectorAll('.img-ctl-btn');
+        for (var k = 0; k < btns.length; k++) {
+            btns[k].classList.toggle('active', btns[k].getAttribute('data-w') === cur);
+        }
+    }
+
+    function hideImageCtl() {
+        if (!DOM.imgCtl) return;
+        DOM.imgCtl.style.display = 'none';
+        if (DOM.editorWysiwyg) {
+            var sel = DOM.editorWysiwyg.querySelectorAll('img.img-selected');
+            for (var i = 0; i < sel.length; i++) sel[i].classList.remove('img-selected');
+        }
+        ctlImage = null;
+    }
+
+    function applyImageWidth(w) {
+        if (!ctlImage) return;
+        if (w) {
+            ctlImage.setAttribute('width', w);
+            ctlImage.style.width = w;
+        } else {
+            ctlImage.removeAttribute('width');
+            ctlImage.style.width = '';
+        }
+        ctlImage.style.height = 'auto';   // 始终按比例缩放
+        markEditorDirty();
+        var target = ctlImage;
+        hideImageCtl();
+        showImageCtl(target);
     }
 
     /* ========================================

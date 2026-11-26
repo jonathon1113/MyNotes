@@ -1085,7 +1085,7 @@ namespace MyNotes
             {
                 char c = name[i];
                 bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
-                          || c == '_' || c == '-' || c == '.' || c >= 0x4E00;
+                          || c == '_' || c == '-' || c == '.' || c == ' ' || c >= 0x4E00;
                 if (!ok) return false;
             }
             return true;
@@ -1282,7 +1282,7 @@ namespace MyNotes
             {
                 char c = baseName[i];
                 bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
-                          || c == '_' || c == '-' || c >= 0x4E00;
+                          || c == '_' || c == '-' || c == ' ' || c >= 0x4E00;
                 sb.Append(ok ? c : '-');
             }
             baseName = sb.ToString().Trim('-');
