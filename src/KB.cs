@@ -864,16 +864,17 @@ namespace MyNotes
                 using (NetworkStream ns = client.GetStream())
                 {
                     string method, path;
+                    string query;
                     Dictionary<string, string> headers;
                     byte[] body;
-                    if (!ReadRequest(ns, out method, out path, out headers, out body)) return;
+                    if (!ReadRequest(ns, out method, out path, out query, out headers, out body)) return;
 
                     IPEndPoint ep = null;
                     try { ep = (IPEndPoint)client.Client.RemoteEndPoint; } catch { }
                     bool isLocal = IsLoopback(ep);
                     ip = ep == null ? "?" : ep.Address.ToString();
 
-                    int status = Route(ns, method, path, headers, body, isLocal, ep);
+                    int status = Route(ns, method, path, query, headers, body, isLocal, ep);
                     sw.Stop();
 
                     // 静态资源量太大，只在出错或非 200/304 时记录，避免日志被刷爆
@@ -893,8 +894,8 @@ namespace MyNotes
             }
         }
 
-        private static int Route(NetworkStream ns, string method, string path, Dictionary<string, string> headers,
-                                 byte[] body, bool isLocal, IPEndPoint ep)
+        private static int Route(NetworkStream ns, string method, string path, string query,
+                                 Dictionary<string, string> headers, byte[] body, bool isLocal, IPEndPoint ep)
         {
             if (path == "/api/notes" && method == "GET")
             {
@@ -926,6 +927,12 @@ namespace MyNotes
             {
                 if (method != "POST") return SendError(ns, 405, "该接口只接受 POST。");
                 return HandleControl(ns, headers, body, isLocal);
+            }
+
+            if (path == "/api/upload")
+            {
+                if (method != "POST") return SendError(ns, 405, "该接口只接受 POST。");
+                return HandleUpload(ns, headers, body, isLocal, ep, query);
             }
 
             if (path.StartsWith("/notes/", StringComparison.OrdinalIgnoreCase))
@@ -1081,27 +1088,150 @@ namespace MyNotes
                 || origin == "http://localhost:" + p;
         }
 
+        /* ---------------------------------------------------------
+           图片上传：POST /api/upload?name=xxx.png  请求体为原始二进制
+           保存到 notes 目录，返回 Markdown 里可用的相对路径
+           --------------------------------------------------------- */
+        private static int HandleUpload(NetworkStream ns, Dictionary<string, string> headers, byte[] body,
+                                        bool isLocal, IPEndPoint ep, string query)
+        {
+            if (IsFullReadOnly())
+            {
+                Log.Warn("拒绝上传（完全只读）");
+                return SendError(ns, 403, "服务器处于完全只读模式，不允许上传。");
+            }
+            if (IsRemoteReadOnly() && !isLocal)
+            {
+                string ip = ep == null ? "?" : ep.Address.ToString();
+                Log.Warn("拒绝上传（局域网只读）来源=" + ip);
+                return SendError(ns, 403, "局域网只读模式：只有本机可以上传图片。");
+            }
+            if (Cfg.Token.Length > 0)
+            {
+                string provided;
+                if (!headers.TryGetValue("X-KB-Token", out provided) || provided != Cfg.Token)
+                {
+                    Log.Warn("拒绝上传（令牌无效）");
+                    return SendError(ns, 401, "写接口令牌无效或缺失（需要 X-KB-Token 头）。");
+                }
+            }
+            if (body == null || body.Length == 0) return SendError(ns, 400, "请求体为空。");
+            if (body.Length > 20 * 1024 * 1024) return SendError(ns, 413, "图片不能超过 20 MB。");
+
+            string wanted = GetQueryValue(query, "name");
+            string safeName = MakeSafeImageName(wanted);
+            if (safeName == null) return SendError(ns, 400, "只支持 png / jpg / jpeg / gif / webp / bmp / svg / avif 格式。");
+
+            try
+            {
+                if (!Directory.Exists(NotesDir)) Directory.CreateDirectory(NotesDir);
+                string target = Path.Combine(NotesDir, safeName);
+                string root = Path.GetFullPath(NotesDir).TrimEnd('\\') + Path.DirectorySeparatorChar;
+                if (!Path.GetFullPath(target).StartsWith(root, StringComparison.OrdinalIgnoreCase))
+                    return SendError(ns, 403, "路径越界，已拒绝。");
+
+                File.WriteAllBytes(target, body);
+                Log.Info("上传图片 " + safeName + " (" + body.Length + " 字节) 来源="
+                         + (ep == null ? "?" : ep.Address.ToString()));
+
+                StringBuilder sb = new StringBuilder();
+                sb.Append("{\"ok\":true,\"path\":\"").Append(JsonEsc("notes/" + safeName)).Append("\"");
+                sb.Append(",\"name\":\"").Append(JsonEsc(safeName)).Append("\"");
+                sb.Append(",\"bytes\":").Append(body.Length.ToString(CultureInfo.InvariantCulture)).Append("}");
+                return Send(ns, 200, "OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(sb.ToString()));
+            }
+            catch (Exception ex)
+            {
+                Log.Error("上传失败：" + ex.Message);
+                return SendError(ns, 500, "上传失败：" + ex.Message);
+            }
+        }
+
+        private static string GetQueryValue(string query, string key)
+        {
+            if (string.IsNullOrEmpty(query)) return "";
+            string[] parts = query.Split('&');
+            for (int i = 0; i < parts.Length; i++)
+            {
+                int eq = parts[i].IndexOf('=');
+                if (eq <= 0) continue;
+                string k = parts[i].Substring(0, eq);
+                if (!string.Equals(k, key, StringComparison.OrdinalIgnoreCase)) continue;
+                string v = parts[i].Substring(eq + 1).Replace("+", " ");
+                try { return Uri.UnescapeDataString(v); } catch { return v; }
+            }
+            return "";
+        }
+
+        /* 生成安全的文件名：去掉路径、非法字符，保证扩展名合法，重名自动加序号 */
+        private static string MakeSafeImageName(string wanted)
+        {
+            string ext = "";
+            string baseName = "";
+            try
+            {
+                string n = string.IsNullOrEmpty(wanted) ? "" : Path.GetFileName(wanted);
+                ext = Path.GetExtension(n).ToLowerInvariant();
+                baseName = Path.GetFileNameWithoutExtension(n);
+            }
+            catch { }
+
+            if (!IsImageFile("x" + ext)) return null;
+            if (string.IsNullOrWhiteSpace(baseName)) baseName = "img-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < baseName.Length; i++)
+            {
+                char c = baseName[i];
+                bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+                          || c == '_' || c == '-' || c >= 0x4E00;
+                sb.Append(ok ? c : '-');
+            }
+            baseName = sb.ToString().Trim('-');
+            if (baseName.Length == 0) baseName = "img-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+            if (baseName.Length > 60) baseName = baseName.Substring(0, 60);
+
+            string candidate = baseName + ext;
+            int n2 = 1;
+            while (File.Exists(Path.Combine(NotesDir, candidate)))
+            {
+                candidate = baseName + "-" + n2.ToString(CultureInfo.InvariantCulture) + ext;
+                n2++;
+            }
+            return candidate;
+        }
+
         private static int ServeNoteFile(NetworkStream ns, string name)
         {
             if (string.IsNullOrEmpty(name) || name.IndexOf("..", StringComparison.Ordinal) >= 0
-                || name.IndexOf('/') >= 0 || name.IndexOf('\\') >= 0
-                || !name.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
-            {
+                || name.IndexOf('/') >= 0 || name.IndexOf('\\') >= 0)
                 return SendError(ns, 403, "非法路径");
-            }
+
+            // notes 目录里既可以放 .md，也可以放 md 里引用的图片
+            bool isMarkdown = name.EndsWith(".md", StringComparison.OrdinalIgnoreCase);
+            bool isImage = IsImageFile(name);
+            if (!isMarkdown && !isImage) return SendError(ns, 403, "只允许读取 .md 和图片文件");
+
             string full = Path.Combine(NotesDir, name);
             if (!File.Exists(full))
                 return Send(ns, 404, "Not Found", "text/plain; charset=utf-8", Encoding.UTF8.GetBytes("404 Not Found"));
             try
             {
                 byte[] data = File.ReadAllBytes(full);
-                return Send(ns, 200, "OK", "text/markdown; charset=utf-8", data);
+                return Send(ns, 200, "OK", MimeType(name), data);
             }
             catch (Exception ex)
             {
-                Log.Error("读取笔记失败 " + name + " : " + ex.Message);
+                Log.Error("读取文件失败 " + name + " : " + ex.Message);
                 return Send(ns, 500, "Internal Server Error", "text/plain; charset=utf-8", Encoding.UTF8.GetBytes("500"));
             }
+        }
+
+        private static bool IsImageFile(string name)
+        {
+            string ext = Path.GetExtension(name).ToLowerInvariant();
+            return ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".gif"
+                || ext == ".webp" || ext == ".bmp" || ext == ".svg" || ext == ".avif";
         }
 
         private static int ServeAsset(NetworkStream ns, string path, Dictionary<string, string> headers)
@@ -1133,9 +1263,9 @@ namespace MyNotes
         /* ================= HTTP 底层 ================= */
 
         private static bool ReadRequest(NetworkStream ns, out string method, out string path,
-                                        out Dictionary<string, string> headers, out byte[] body)
+                                        out string query, out Dictionary<string, string> headers, out byte[] body)
         {
-            method = null; path = null; body = new byte[0];
+            method = null; path = null; query = ""; body = new byte[0];
             headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
             MemoryStream ms = new MemoryStream();
@@ -1161,7 +1291,11 @@ namespace MyNotes
             method = first[0].ToUpperInvariant();
             path = first[1];
             int q = path.IndexOf('?');
-            if (q >= 0) path = path.Substring(0, q);
+            if (q >= 0)
+            {
+                query = path.Substring(q + 1);
+                path = path.Substring(0, q);
+            }
             try { path = Uri.UnescapeDataString(path); } catch { }
 
             for (int i = 1; i < lines.Length; i++)
@@ -1174,7 +1308,8 @@ namespace MyNotes
             int contentLength = 0;
             string cl;
             if (headers.TryGetValue("Content-Length", out cl)) int.TryParse(cl, out contentLength);
-            if (contentLength < 0 || contentLength > 8 * 1024 * 1024) return false;
+            // 图片上传可能较大，放宽到 25 MB（保存 .md 时另外再限制）
+            if (contentLength < 0 || contentLength > 25 * 1024 * 1024) return false;
 
             int bodyStart = headerEnd + 4;
             MemoryStream bs = new MemoryStream();

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="220" viewBox="0 0 560 220">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#e7f5ff"/>
+      <stop offset="100%" stop-color="#d0ebff"/>
+    </linearGradient>
+  </defs>
+  <rect width="560" height="220" rx="14" fill="url(#bg)"/>
+  <rect x="24" y="24" width="512" height="172" rx="10" fill="#ffffff" stroke="#a5d8ff" stroke-width="2"/>
+  <text x="280" y="88" text-anchor="middle" font-family="Microsoft YaHei, Segoe UI, sans-serif"
+        font-size="26" font-weight="700" fill="#1971c2">示例图片</text>
+  <text x="280" y="126" text-anchor="middle" font-family="Microsoft YaHei, Segoe UI, sans-serif"
+        font-size="15" fill="#495057">这张图放在 notes 目录里，用相对路径引用</text>
+  <text x="280" y="158" text-anchor="middle" font-family="Consolas, monospace"
+        font-size="14" fill="#868e96">![示例图片](notes/示例图片.svg)</text>
+</svg>

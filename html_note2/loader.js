@@ -212,6 +212,35 @@ const KB = {
         return res.json();
     },
 
+    /* 上传图片：请求体是原始二进制，文件名放在 query 里 */
+    async uploadImage(file) {
+        if (this.mode !== 'api') throw new Error('当前是只读模式，无法上传图片');
+
+        var name = file.name || ('img-' + Date.now() + '.png');
+        var url = this.apiBase + 'upload?name=' + encodeURIComponent(name);
+
+        var doPost = async function () {
+            return KB.fetchWithTimeout(url, {
+                method: 'POST',
+                headers: Object.assign({ 'Content-Type': file.type || 'application/octet-stream' }, KB.headers()),
+                body: file
+            }, 60000);
+        };
+
+        var res = await doPost();
+        if (res.status === 401) {
+            var t = prompt('服务器启用了写令牌，请输入（启动参数 --token=xxx）：');
+            if (t) { KB.rememberToken(t); res = await doPost(); }
+            else throw new Error('需要写令牌，已取消上传');
+        }
+        if (!res.ok) {
+            var msg = '上传失败';
+            try { var j = await res.json(); if (j && j.error) msg = j.error; } catch (e) { }
+            throw new Error(msg + '（HTTP ' + res.status + '）');
+        }
+        return res.json();
+    },
+
     /* ---------------------------------------------------------
        frontmatter 解析 / 生成（与服务器端保持一致）
        --------------------------------------------------------- */

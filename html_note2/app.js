@@ -61,6 +61,7 @@
         editorPath: document.getElementById('editor-path'),
         editorSave: document.getElementById('editor-save'),
         editorCancel: document.getElementById('editor-cancel'),
+        editorInsertImage: document.getElementById('editor-insert-image'),
         editorWysiwyg: document.getElementById('editor-wysiwyg'),
         editorSourceWrap: document.getElementById('editor-source-wrap'),
         editorSourcePreview: document.getElementById('editor-source-preview'),
@@ -1218,12 +1219,55 @@
                 if (md !== null) DOM.editorBody.value = md;
             }, 350);
         });
-        // 粘贴时只保留纯文本，避免把外部网页的样式/标签带进来
+        // 粘贴：图片走上传，纯文本去掉外部样式
         DOM.editorWysiwyg.addEventListener('paste', function (e) {
+            var dt = e.clipboardData || window.clipboardData;
+            var images = collectImageFiles(dt && dt.files);
+            if (images.length > 0) {
+                e.preventDefault();
+                insertImageFiles(images);
+                return;
+            }
             e.preventDefault();
-            var text = ((e.clipboardData || window.clipboardData).getData('text/plain')) || '';
+            var text = (dt ? dt.getData('text/plain') : '') || '';
             document.execCommand('insertText', false, text);
         });
+
+        // 拖放图片到编辑面板即可上传
+        if (DOM.editorPanel) {
+            DOM.editorPanel.addEventListener('dragover', function (e) {
+                if (!editing) return;
+                var types = e.dataTransfer && e.dataTransfer.types;
+                if (types && Array.prototype.indexOf.call(types, 'Files') >= 0) {
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'copy';
+                }
+            });
+            DOM.editorPanel.addEventListener('drop', function (e) {
+                if (!editing) return;
+                var images = collectImageFiles(e.dataTransfer && e.dataTransfer.files);
+                if (images.length === 0) return;
+                e.preventDefault();
+                insertImageFiles(images);
+            });
+        }
+
+        // 工具栏「插入图片」
+        if (DOM.editorInsertImage) {
+            DOM.editorInsertImage.addEventListener('click', function () {
+                if (!editing) return;
+                var inp = document.createElement('input');
+                inp.type = 'file';
+                inp.accept = 'image/*';
+                inp.multiple = true;
+                inp.onchange = function () {
+                    var files = [];
+                    for (var i = 0; i < inp.files.length; i++) files.push(inp.files[i]);
+                    insertImageFiles(files);
+                };
+                inp.click();
+            });
+        }
 
         // 内容区滚动事件
         DOM.contentArea.addEventListener('scroll', function () {
@@ -1952,6 +1996,69 @@
         if (!editing) return;
         var md = wysiwygToMarkdown();
         if (md !== null) DOM.editorBody.value = md;
+    }
+
+    /* =========================================================
+       图片插入：拖入 / 粘贴 / 选择文件
+       ========================================================= */
+    function collectImageFiles(list) {
+        var out = [];
+        if (!list) return out;
+        for (var i = 0; i < list.length; i++) {
+            var f = list[i];
+            if (f && f.type && f.type.indexOf('image/') === 0) out.push(f);
+        }
+        return out;
+    }
+
+    var uploadingImages = false;
+
+    async function insertImageFiles(files) {
+        if (!editing) return;
+        if (!KB.canWrite()) { showNotification('当前为只读模式，无法上传图片'); return; }
+        if (uploadingImages) { showNotification('正在上传，请稍候…'); return; }
+        uploadingImages = true;
+        if (DOM.editorInsertImage) DOM.editorInsertImage.disabled = true;
+
+        var okCount = 0;
+        try {
+            for (var i = 0; i < files.length; i++) {
+                var f = files[i];
+                if (!f || !f.type || f.type.indexOf('image/') !== 0) continue;
+                try {
+                    var r = await KB.uploadImage(f);
+                    insertImageMarkdown(r.path, f.name);
+                    okCount++;
+                } catch (err) {
+                    showNotification('图片上传失败：' + err.message);
+                }
+            }
+            if (okCount > 0) showNotification('已插入 ' + okCount + ' 张图片');
+        } finally {
+            uploadingImages = false;
+            if (DOM.editorInsertImage) DOM.editorInsertImage.disabled = false;
+        }
+    }
+
+    function insertImageMarkdown(path, fileName) {
+        var alt = String(fileName || '').replace(/\.[^.]+$/, '').replace(/["\r\n]/g, '');
+        if (editing.tab === 'wysiwyg') {
+            DOM.editorWysiwyg.focus();
+            var html = '<img src="' + path + '" alt="' + escapeHtml(alt) + '">';
+            try { document.execCommand('insertHTML', false, html); }
+            catch (e) { DOM.editorWysiwyg.innerHTML += html; }
+            markEditorDirty();
+        } else {
+            var ta = DOM.editorBody;
+            var start = ta.selectionStart == null ? ta.value.length : ta.selectionStart;
+            var end = ta.selectionEnd == null ? start : ta.selectionEnd;
+            var snippet = '![' + alt + '](' + path + ')';
+            ta.value = ta.value.slice(0, start) + snippet + ta.value.slice(end);
+            var caret = start + snippet.length;
+            ta.selectionStart = ta.selectionEnd = caret;
+            ta.focus();
+            renderSourcePreview();
+        }
     }
 
     /* ========================================
