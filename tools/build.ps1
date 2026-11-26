@@ -86,6 +86,8 @@ foreach ($r in $refs) {
     if (Test-Path $r) { $cscArgs += ('/reference:"' + $r + '"') }
 }
 $cscArgs += ('"' + $Source + '"')
+$assemblyInfo = Join-Path $Root 'src\AssemblyInfo.cs'
+if (Test-Path $assemblyInfo) { $cscArgs += ('"' + $assemblyInfo + '"') }
 
 Write-Host ("        " + $csc)
 $output = & $csc $cscArgs 2>&1
