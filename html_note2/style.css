@@ -1228,9 +1228,11 @@ body {
    编辑面板
    ============================================================ */
 .editor-panel {
-    max-width: 960px;
-    margin: 0 auto;
-    padding: 28px 40px 60px;
+    /* 编辑时用满内容区宽度（侧栏 + 目录已隐藏），不再挤成窄条 */
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 24px 32px 60px;
     display: flex;
     flex-direction: column;
     gap: 12px;
@@ -1253,6 +1255,34 @@ body {
     border-radius: var(--radius-sm);
 }
 .editor-head-actions { margin-left: auto; display: flex; gap: 8px; }
+
+/* 视图切换标签 */
+.editor-tabs {
+    display: inline-flex;
+    gap: 2px;
+    padding: 2px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-tertiary);
+}
+.editor-tab {
+    font: inherit;
+    font-size: 12.5px;
+    padding: 5px 12px;
+    border: none;
+    border-radius: calc(var(--radius-sm) - 1px);
+    background: transparent;
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: all var(--transition-fast);
+}
+.editor-tab:hover { color: var(--accent); }
+.editor-tab.active {
+    background: var(--bg-primary);
+    color: var(--accent);
+    font-weight: 600;
+    box-shadow: var(--shadow-sm);
+}
+
 .editor-btn {
     font: inherit;
     font-size: 13px;
@@ -1291,16 +1321,34 @@ body {
     resize: vertical;
 }
 #editor-body:focus { outline: none; border-color: var(--accent); }
-.editor-preview {
-    margin-top: 8px;
-    padding: 20px 24px;
-    border: 1px dashed var(--border-color-strong);
-    border-radius: var(--radius-md);
-    background: var(--bg);
+
+/* 直接编辑区：外观与阅读态一致，只是可以就地修改 */
+.editor-wysiwyg {
+    /* 覆盖 .article 的 840px 窄栏限制，编辑时铺满 */
+    max-width: none;
+    margin: 0;
+    min-height: 420px;
+    padding: 4px 0 40px;
+    border: none;
+    outline: none;
 }
-.editor-preview > :first-child { margin-top: 0; }
+.editor-wysiwyg:focus { outline: none; }
+.editor-wysiwyg:empty::before {
+    content: '在这里直接输入正文…';
+    color: var(--text-tertiary);
+}
+/* 编辑态下的标题 / 引用给一点可视提示 */
+.editor-wysiwyg > :hover { }
+.editor-wysiwyg h1, .editor-wysiwyg h2, .editor-wysiwyg h3, .editor-wysiwyg h4 { caret-color: var(--accent); }
+.editor-wysiwyg pre { cursor: default; }
+/* 代码块内的复制按钮在编辑态隐藏，避免被误当成正文 */
+.editor-wysiwyg .code-copy-btn,
+.editor-wysiwyg .code-lang-label { display: none; }
+
+.editor-foot { padding-top: 4px; border-top: 1px solid var(--border-color); }
+.editor-hint { font-size: 12px; color: var(--text-tertiary); line-height: 1.6; }
 
 @media (max-width: 800px) {
-    .editor-panel { padding: 20px 16px 40px; }
+    .editor-panel { padding: 18px 16px 40px; }
     .editor-fields { grid-template-columns: 1fr; }
 }

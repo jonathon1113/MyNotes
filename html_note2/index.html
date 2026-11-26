@@ -102,8 +102,11 @@
                 <div class="editor-head">
                     <span class="editor-head-title">✏️ 编辑笔记</span>
                     <span id="editor-path" class="editor-path"></span>
+                    <span class="editor-tabs" role="tablist">
+                        <button id="tab-wysiwyg" class="editor-tab active" role="tab" title="在渲染后的内容上直接修改">✍️ 直接编辑</button>
+                        <button id="tab-source" class="editor-tab" role="tab" title="查看并修改 Markdown 源码">⌨️ 源码</button>
+                    </span>
                     <span class="editor-head-actions">
-                        <button id="editor-preview" class="editor-btn" title="预览 Markdown 渲染效果">👁️ 预览</button>
                         <button id="editor-save" class="editor-btn editor-btn-primary" title="保存 (Ctrl+S)">💾 保存</button>
                         <button id="editor-cancel" class="editor-btn" title="取消 (Esc)">✖ 取消</button>
                     </span>
@@ -113,8 +116,11 @@
                     <input type="text" id="editor-category" placeholder="分类 category" autocomplete="off">
                     <input type="text" id="editor-tags" placeholder="标签 tags（逗号分隔）" autocomplete="off">
                 </div>
-                <textarea id="editor-body" spellcheck="false" placeholder="Markdown 正文…"></textarea>
-                <div id="editor-preview-area" class="editor-preview article" style="display:none;"></div>
+                <div id="editor-wysiwyg" class="editor-wysiwyg article" contenteditable="true" spellcheck="false"></div>
+                <textarea id="editor-body" spellcheck="false" placeholder="Markdown 正文…" style="display:none;"></textarea>
+                <div class="editor-foot">
+                    <span class="editor-hint">💡 直接点正文即可修改。代码块、表格、公式、流程图会保留原格式；切到「源码」可核对生成的 Markdown。</span>
+                </div>
             </div>
         </main>
 
@@ -148,6 +154,8 @@
 
     <!-- 第三方库（按依赖顺序加载） -->
     <script src="assets/marked.min.js"></script>
+    <script src="assets/turndown.min.js"></script>
+    <script src="assets/turndown-plugin-gfm.min.js"></script>
     <script src="assets/highlight.min.js"></script>
     <script src="assets/hljs-powershell.min.js"></script>
     <script src="assets/katex.min.js"></script>

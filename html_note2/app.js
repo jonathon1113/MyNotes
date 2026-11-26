@@ -53,8 +53,9 @@
         editorPath: document.getElementById('editor-path'),
         editorSave: document.getElementById('editor-save'),
         editorCancel: document.getElementById('editor-cancel'),
-        editorPreview: document.getElementById('editor-preview'),
-        editorPreviewArea: document.getElementById('editor-preview-area')
+        editorWysiwyg: document.getElementById('editor-wysiwyg'),
+        tabWysiwyg: document.getElementById('tab-wysiwyg'),
+        tabSource: document.getElementById('tab-source')
     };
 
     /* ========================================
@@ -485,8 +486,9 @@
         }
         metaHtml += '</div>';
 
-        // 注入DOM后，为任务列表项添加class
-        DOM.article.innerHTML = metaHtml + html;
+        // 正文单独包一层容器：这样「直接编辑」只作用于正文，
+        // 不会把标题 / 分类 / 标签这些元信息也变成可编辑内容。
+        DOM.article.innerHTML = metaHtml + '<div id="md-body">' + html + '</div>';
 
         // 编辑按钮
         var editBtn = DOM.article.querySelector('#btn-edit-note');
@@ -534,18 +536,16 @@
 
             // 添加点击事件
             checkbox.addEventListener('click', function (e) {
-                e.preventDefault();
                 e.stopPropagation();
 
-                // 切换状态
-                checkbox.checked = !checkbox.checked;
+                // 注意：checkbox 的勾选状态在 click 事件派发「之前」就已由浏览器切换，
+                // 这里再手动取反会正好抵消掉（旧版 bug），所以只做样式与持久化。
                 updateTaskItemStyle(checkbox);
 
                 // 保存状态到localStorage
                 saveTaskState(noteId, tKey, checkbox.checked);
 
                 // 显示提示
-                var taskText = checkbox.closest('.task-list-item').textContent.trim();
                 showNotification(checkbox.checked ? '✓ 已完成' : '○ 标记为未完成');
             });
 
@@ -611,6 +611,9 @@
             var el = mermaidElements[i];
             var id = 'mermaid-' + Date.now() + '-' + i;
             var code = el.textContent.trim();
+            // 保存原始定义：渲染成 SVG 后源码就没了，
+            // 但「直接编辑」需要把它反序列化回 ```mermaid 代码块。
+            el.setAttribute('data-src', code);
 
             try {
                 var result = await mermaid.render(id, code);
@@ -1092,7 +1095,24 @@
         // 编辑器
         DOM.editorSave.addEventListener('click', saveEditor);
         DOM.editorCancel.addEventListener('click', closeEditor);
-        DOM.editorPreview.addEventListener('click', previewEditor);
+        DOM.tabWysiwyg.addEventListener('click', function () { switchEditorTab('wysiwyg'); });
+        DOM.tabSource.addEventListener('click', function () { switchEditorTab('source'); });
+
+        // 直接编辑：输入后把渲染态反序列化回 Markdown，保持源码同步
+        DOM.editorWysiwyg.addEventListener('input', function () {
+            if (!editing) return;
+            if (editing.syncTimer) clearTimeout(editing.syncTimer);
+            editing.syncTimer = setTimeout(function () {
+                var md = wysiwygToMarkdown();
+                if (md !== null) DOM.editorBody.value = md;
+            }, 350);
+        });
+        // 粘贴时只保留纯文本，避免把外部网页的样式/标签带进来
+        DOM.editorWysiwyg.addEventListener('paste', function (e) {
+            e.preventDefault();
+            var text = ((e.clipboardData || window.clipboardData).getData('text/plain')) || '';
+            document.execCommand('insertText', false, text);
+        });
 
         // 内容区滚动事件
         DOM.contentArea.addEventListener('scroll', function () {
@@ -1155,39 +1175,71 @@
             title: note.title,
             category: note.category,
             tags: (note.tags || []).slice(),
-            content: note.content
+            content: note.content,
+            tab: 'wysiwyg',
+            syncTimer: null
         };
         DOM.editorTitle.value = editing.title;
         DOM.editorCategory.value = editing.category;
         DOM.editorTags.value = editing.tags.join(', ');
         DOM.editorBody.value = editing.content;
         DOM.editorPath.textContent = note.path;
-        DOM.editorPreviewArea.style.display = 'none';
-        DOM.editorPreviewArea.innerHTML = '';
+        switchEditorTab('wysiwyg');
         DOM.article.style.display = 'none';
         DOM.toc.style.display = 'none';
         DOM.editorPanel.style.display = 'block';
-        DOM.editorBody.focus();
+        DOM.editorWysiwyg.focus();
     }
 
     function closeEditor() {
+        if (editing && editing.syncTimer) clearTimeout(editing.syncTimer);
         editing = null;
         DOM.editorPanel.style.display = 'none';
-        DOM.editorPreviewArea.style.display = 'none';
         DOM.article.style.display = 'block';
         DOM.toc.style.display = '';
+    }
+
+    /* 在「直接编辑」与「Markdown 源码」两个视图间切换 */
+    function switchEditorTab(tab) {
+        if (!editing) return;
+        if (tab === 'source') {
+            // 切到源码前，先把渲染态的最新改动反序列化过去
+            if (editing.tab === 'wysiwyg') {
+                var md = wysiwygToMarkdown();
+                if (md !== null) DOM.editorBody.value = md;
+            }
+            DOM.editorWysiwyg.style.display = 'none';
+            DOM.editorBody.style.display = 'block';
+            DOM.editorBody.focus();
+        } else {
+            // 切到渲染态前，按最新源码重绘
+            markdownToWysiwyg(DOM.editorBody.value);
+            DOM.editorBody.style.display = 'none';
+            DOM.editorWysiwyg.style.display = 'block';
+            DOM.editorWysiwyg.focus();
+        }
+        editing.tab = tab;
+        DOM.tabWysiwyg.classList.toggle('active', tab === 'wysiwyg');
+        DOM.tabSource.classList.toggle('active', tab === 'source');
     }
 
     async function saveEditor() {
         if (!editing) return;
         var target = editing.note;
+        if (editing.syncTimer) { clearTimeout(editing.syncTimer); editing.syncTimer = null; }
+        // 保存内容以当前视图为准
+        var content = DOM.editorBody.value;
+        if (editing.tab === 'wysiwyg') {
+            var md = wysiwygToMarkdown();
+            if (md !== null) { content = md; DOM.editorBody.value = md; }
+        }
         var draft = {
             id: target.id,
             title: DOM.editorTitle.value.trim() || target.title,
             category: DOM.editorCategory.value.trim() || '未分类',
             tags: DOM.editorTags.value.split(',').map(function (s) { return s.trim(); }).filter(Boolean),
             updateTime: target.updateTime,
-            content: DOM.editorBody.value,
+            content: content,
             path: target.path
         };
         DOM.editorSave.disabled = true;
@@ -1211,14 +1263,118 @@
         }
     }
 
-    function previewEditor() {
-        if (!editing) return;
-        var html = renderMarkdown(protectKaTeX(DOM.editorBody.value));
-        DOM.editorPreviewArea.innerHTML = html;
-        // 去掉标题 id，避免与正文目录产生重复锚点
-        DOM.editorPreviewArea.querySelectorAll('[id]').forEach(function (el) { el.removeAttribute('id'); });
-        DOM.editorPreviewArea.style.display = 'block';
-        renderMermaidIn(DOM.editorPreviewArea);
+    /* ---------------------------------------------------------
+       渲染态 DOM ←→ Markdown
+       --------------------------------------------------------- */
+    var turndownService = null;
+
+    function getTurndown() {
+        if (turndownService) return turndownService;
+        if (typeof TurndownService === 'undefined') return null;
+
+        var td = new TurndownService({
+            headingStyle: 'atx',
+            codeBlockStyle: 'fenced',
+            bulletListMarker: '-',
+            emDelimiter: '*',
+            strongDelimiter: '**',
+            hr: '---'
+        });
+        if (typeof turndownPluginGfm !== 'undefined') {
+            try { td.use(turndownPluginGfm.gfm); } catch (e) { }
+        }
+
+        // ==高亮==
+        td.addRule('mdHighlight', {
+            filter: 'mark',
+            replacement: function (content) { return '==' + content + '=='; }
+        });
+
+        // 块级公式：从 KaTeX 的 MathML annotation 里取回原始 LaTeX
+        td.addRule('katexDisplay', {
+            filter: function (node) {
+                return node.nodeType === 1 && node.classList && node.classList.contains('katex-display');
+            },
+            replacement: function (content, node) {
+                var ann = node.querySelector('annotation[encoding="application/x-tex"]');
+                var tex = ann ? ann.textContent : content;
+                return '\n\n$$\n' + String(tex).trim() + '\n$$\n\n';
+            }
+        });
+
+        // 行内公式
+        td.addRule('katexInline', {
+            filter: function (node) {
+                return node.nodeType === 1 && node.classList && node.classList.contains('katex');
+            },
+            replacement: function (content, node) {
+                var ann = node.querySelector('annotation[encoding="application/x-tex"]');
+                var tex = ann ? ann.textContent : content;
+                return '$' + String(tex).trim() + '$';
+            }
+        });
+
+        // Mermaid：用渲染时保留的 data-src
+        td.addRule('mermaidBlock', {
+            filter: function (node) {
+                return node.nodeType === 1 && (
+                    node.classList.contains('mermaid-wrapper') || node.classList.contains('mermaid')
+                );
+            },
+            replacement: function (content, node) {
+                var holder = node.querySelector('[data-src]') || node;
+                var src = holder.getAttribute('data-src') || '';
+                return '\n\n```mermaid\n' + String(src).trim() + '\n```\n\n';
+            }
+        });
+
+        turndownService = td;
+        return td;
+    }
+
+    /* 渲染态 DOM → Markdown 字符串（失败返回 null） */
+    function wysiwygToMarkdown() {
+        var td = getTurndown();
+        if (!td || !DOM.editorWysiwyg) return null;
+        var clone = DOM.editorWysiwyg.cloneNode(true);
+
+        // 去掉渲染时注入的辅助 UI
+        clone.querySelectorAll('.code-copy-btn, .code-lang-label').forEach(function (n) { n.remove(); });
+        // 去掉标题锚点 id，避免把 id 写进 Markdown
+        clone.querySelectorAll('[id]').forEach(function (n) { n.removeAttribute('id'); });
+
+        // 任务清单：把 checkbox 转成 [x] / [ ] 文本标记
+        clone.querySelectorAll('.task-list-item').forEach(function (li) {
+            var cb = li.querySelector('input[type="checkbox"]');
+            var mark = (cb && cb.checked) ? '[x] ' : '[ ] ';
+            if (cb) cb.remove();
+            li.insertBefore(document.createTextNode(mark), li.firstChild);
+            li.classList.remove('task-list-item');
+        });
+
+        try {
+            var md = td.turndown(clone.innerHTML);
+            return md.replace(/\n{3,}/g, '\n\n').replace(/^\n+/, '').replace(/\s+$/, '') + '\n';
+        } catch (e) {
+            console.warn('[KB] HTML→Markdown 失败', e);
+            return null;
+        }
+    }
+
+    /* Markdown 字符串 → 渲染态 DOM */
+    function markdownToWysiwyg(md) {
+        if (!DOM.editorWysiwyg) return;
+        var html = renderMarkdown(protectKaTeX(md || ''));
+        DOM.editorWysiwyg.innerHTML = html;
+        DOM.editorWysiwyg.querySelectorAll('[id]').forEach(function (n) { n.removeAttribute('id'); });
+        DOM.editorWysiwyg.querySelectorAll('li:has(input[type="checkbox"])').forEach(function (li) {
+            li.classList.add('task-list-item');
+        });
+        DOM.editorWysiwyg.querySelectorAll('input[type="checkbox"]').forEach(function (cb) {
+            cb.disabled = false;
+            cb.style.cursor = 'pointer';
+        });
+        renderMermaidIn(DOM.editorWysiwyg);
     }
 
     /* ========================================
