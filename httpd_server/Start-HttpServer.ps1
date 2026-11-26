@@ -10,12 +10,18 @@
 
     访问控制：
       -Lan        额外监听本机所有 IPv4 地址，允许局域网访问（默认仅 127.0.0.1）
-      -ReadOnly   只读模式，POST /api/save 一律返回 403
+      -ReadOnly   只读模式
+                  单独使用时：所有人都不能保存
+                  与 -Lan 同用时：局域网只读，本机 127.0.0.1 仍可保存
+      -ReadOnlyAll 完全只读，任何来源都不能保存（含本机）
       -Token      设置后，POST /api/save 必须携带 X-KB-Token 头
 
 .EXAMPLE
     .\Start-HttpServer.ps1 -Port 8080
     .\Start-HttpServer.ps1 -Port 8080 -Lan -ReadOnly
+        -> 局域网只能看，本机照常编辑保存
+    .\Start-HttpServer.ps1 -Port 8080 -Lan -ReadOnlyAll
+        -> 所有人都只能看
     .\Start-HttpServer.ps1 -Port 8080 -Lan -Token "s3cret"
 #>
 param(
@@ -23,6 +29,7 @@ param(
     [string]$Directory = "..\html_note2",
     [switch]$Lan,
     [switch]$ReadOnly,
+    [switch]$ReadOnlyAll,
     [string]$Token = ""
 )
 
@@ -83,6 +90,16 @@ function Get-MimeType {
     $ext = [System.IO.Path]::GetExtension($FilePath).ToLower()
     if ($MimeTypes.ContainsKey($ext)) { return $MimeTypes[$ext] }
     return "application/octet-stream"
+}
+
+function Test-IsLoopbackClient {
+    param($Request)
+    try {
+        $ip = [string]$Request.RemoteEndPoint.Address
+        return ($ip -eq '127.0.0.1' -or $ip -eq '::1' -or $ip -like '::ffff:127.*' -or $ip -like '127.*')
+    } catch {
+        return $false
+    }
 }
 
 function Format-FileSize {
@@ -258,8 +275,18 @@ function Get-DirectoryListingHtml {
 # ---------------------------------------------------------------
 function Save-NoteFile {
     param($Request, $Response)
-    if ($ReadOnly) {
-        Write-Error $Response 403 "服务器处于只读模式（-ReadOnly），不允许写入。"
+    # 写权限判定：
+    #   -ReadOnlyAll      -> 谁都不能写
+    #   -ReadOnly 且没开局域网 -> 谁都不能写（此时只有本机可达）
+    #   -ReadOnly + -Lan  -> 只有本机（回环地址）能写，局域网只读
+    $isLocal = Test-IsLoopbackClient $Request
+    $fullReadOnly = $ReadOnlyAll -or ($ReadOnly -and -not $Lan)
+    if ($fullReadOnly) {
+        Write-Error $Response 403 "服务器处于完全只读模式，不允许写入（本机同样受限）。"
+        return
+    }
+    if ($ReadOnly -and -not $isLocal) {
+        Write-Error $Response 403 "局域网只读模式：只有本机（127.0.0.1）可以保存，来自 $($Request.RemoteEndPoint.Address) 的写入被拒绝。"
         return
     }
     if ($Token) {
@@ -353,8 +380,12 @@ if ($Lan -and $lanIPs.Count -gt 0) {
 } else {
     Write-Host "  访问范围   : 仅本机 127.0.0.1" -ForegroundColor Yellow
 }
-if ($ReadOnly) {
-    Write-Host "  写权限     : 只读（-ReadOnly，保存接口已禁用）" -ForegroundColor Yellow
+if ($ReadOnlyAll) {
+    Write-Host "  写权限     : 完全只读（本机也不能保存）" -ForegroundColor Yellow
+} elseif ($ReadOnly -and $Lan) {
+    Write-Host "  写权限     : 局域网只读 / 本机可保存" -ForegroundColor Yellow
+} elseif ($ReadOnly) {
+    Write-Host "  写权限     : 只读（保存接口已禁用）" -ForegroundColor Yellow
 } else {
     Write-Host "  写权限     : 允许保存" -ForegroundColor Green
 }

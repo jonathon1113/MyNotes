@@ -31,6 +31,7 @@ $argList = @(
 foreach ($s in ($Switches -split '\s+' | Where-Object { $_ -ne '' })) {
     if     ($s -like '--lan')      { $argList += '-Lan' }
     elseif ($s -like '--readonly') { $argList += '-ReadOnly' }
+    elseif ($s -like '--readonly-all') { $argList += '-ReadOnlyAll' }
     elseif ($s -like '--token=*')  { $argList += '-Token'; $argList += $s.Substring(8) }
 }
 

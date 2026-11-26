@@ -66,7 +66,8 @@ server.bat [端口] [目录] [--lan] [--readonly] [--token=xxx] [--open]
 |---|---|
 | `server.bat` | 本机 8080，可读写（默认，不自动开浏览器） |
 | `server.bat --open` | 同上，并自动打开浏览器 |
-| `server.bat --lan --readonly` | 局域网只读，适合投屏或分享给别人看 |
+| `server.bat --lan --readonly` | 局域网只读（别人只能看），**本机仍可编辑保存** |
+| `server.bat --lan --readonly-all` | 所有人只读，本机也不能保存 |
 | `server.bat --lan --token=abc123` | 局域网可写，需令牌 |
 | `server.bat 8081` | 换端口 |
 
@@ -75,7 +76,9 @@ server.bat [端口] [目录] [--lan] [--readonly] [--token=xxx] [--open]
 - 默认只监听 `127.0.0.1`，仅本机可访问
 - `--lan` 才监听局域网 IP（Windows HTTP.SYS 要求管理员权限，bat 会自动提权）
 - 保存接口仅允许写 `notes/` 下的 `.md` 文件；路径穿越、绝对路径、非 `.md` 后缀一律拒绝
-- `--readonly` 时保存接口返回 403；`--token` 时需携带 `X-KB-Token` 头
+- `--readonly` 配 `--lan` 时：来自回环地址(127.0.0.1)的写请求放行，其他来源返回 403
+- `--readonly-all` 时：任何来源（含本机）的写请求都返回 403
+- `--token` 时：写请求需携带 `X-KB-Token` 头
 
 ---
 

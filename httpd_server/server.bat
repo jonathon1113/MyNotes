@@ -8,7 +8,8 @@ rem  用法:
 rem    server.bat [端口] [目录] [--lan] [--readonly] [--token=xxx] [--open]
 rem
 rem    --lan       允许局域网访问（默认仅本机 127.0.0.1）
-rem    --readonly  只读模式，禁用保存接口
+rem    --readonly  只读。单独用=全只读；配 --lan=局域网只读、本机可写
+rem    --readonly-all  完全只读（任何人包括本机都不能保存）
 rem    --token=xxx 写接口需要令牌（配合前端 X-KB-Token）
 rem    --open      启动后自动打开浏览器（默认不打开）
 rem ============================================================
@@ -17,6 +18,7 @@ set "PORT=8080"
 set "DIRECTORY=..\html_note2"
 set "LAN="
 set "READONLY="
+set "READONLYALL="
 set "TOKEN="
 rem  默认不自动打开浏览器（--open 可开启）
 set "OPEN=0"
@@ -27,6 +29,7 @@ if "%~1"=="" goto parsed
 if /i "%~1"=="--lan"        set "LAN=1"      & shift & goto parse
 if /i "%~1"=="--readonly"  set "READONLY=1" & shift & goto parse
 if /i "%~1"=="--ro"        set "READONLY=1" & shift & goto parse
+if /i "%~1"=="--readonly-all" set "READONLYALL=1" & shift & goto parse
 if /i "%~1"=="--noopen"    set "OPEN=0"     & shift & goto parse
 if /i "%~1"=="--open"      set "OPEN=1"     & shift & goto parse
 if /i "%~1"=="--help"      goto usage
@@ -60,6 +63,7 @@ if "!NEED_ADMIN!"=="1" if "!IS_ADMIN!"=="False" (
     set "SW="
     if defined LAN      set "SW=--lan"
     if defined READONLY set "SW=!SW! --readonly"
+    if defined READONLYALL set "SW=!SW! --readonly-all"
     if defined TOKEN    set "SW=!SW! --token=%TOKEN%"
     rem   注意：%~dp0 末尾带反斜杠，直接放进引号会吃掉闭合引号（Windows 命令行转义坑）
     set "SDIR=%~dp0"
@@ -72,6 +76,7 @@ rem ---- 组装参数 ----
 set "PSARGS=-Port %PORT% -Directory ""%DIRECTORY%"""
 if defined LAN      set "PSARGS=!PSARGS! -Lan"
 if defined READONLY set "PSARGS=!PSARGS! -ReadOnly"
+if defined READONLYALL set "PSARGS=!PSARGS! -ReadOnlyAll"
 if defined TOKEN    set "PSARGS=!PSARGS! -Token ""%TOKEN%"""
 
 rem ---- 延迟打开浏览器 ----
@@ -102,7 +107,8 @@ echo    server.bat                       本机 8080，可读写
 echo    server.bat 8081                  本机 8081
 echo    server.bat 8080 ..\html_note2    指定目录
 echo    server.bat --lan                 允许局域网访问
-echo    server.bat --lan --readonly      局域网只读（给别人看）
+echo    server.bat --lan --readonly      局域网只读，本机仍可编辑保存
+echo    server.bat --lan --readonly-all  所有人只读（本机也不能保存）
 echo    server.bat --lan --token=abc123  局域网可写（需令牌）
 echo    server.bat --open                启动后自动打开浏览器
 echo.
