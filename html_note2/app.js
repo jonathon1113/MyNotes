@@ -1396,7 +1396,14 @@
         var locked = !!(KB.meta && KB.meta.tokenRequired);
         if (KB.mode === 'api') {
             var hasToken = !!(locked && sessionStorage.getItem('kb-token'));
-            if (locked && hasToken) {
+            // 判断顺序很重要：先看「能不能写」。
+            // 只读来源即使服务器开了令牌，也永远是只读，显示令牌只会误导。
+            if (!KB.canWrite()) {
+                el.textContent = '🔒 只读';
+                el.title = '当前来源没有写权限，不能编辑或新建';
+                el.className = 'mode-badge mode-badge-locked';
+                el.style.cursor = '';
+            } else if (locked && hasToken) {
                 // 令牌模式下直接把徽章做成「清除令牌」按钮
                 el.textContent = '🔑 清除令牌';
                 el.title = '当前浏览器已记住写令牌，点这里清除（关闭标签页也会自动失效）';
@@ -1405,11 +1412,6 @@
             } else if (locked) {
                 el.textContent = '🔒 需令牌';
                 el.title = '服务器启用了写令牌，保存时需要输入';
-                el.className = 'mode-badge mode-badge-locked';
-                el.style.cursor = '';
-            } else if (!KB.canWrite()) {
-                el.textContent = '🔒 只读';
-                el.title = '当前来源是只读的（局域网只读模式），不能编辑或新建';
                 el.className = 'mode-badge mode-badge-locked';
                 el.style.cursor = '';
             } else {

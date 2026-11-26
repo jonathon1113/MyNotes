@@ -175,6 +175,8 @@ MyNotes/
 ├── src/KB.cs                 exe 版服务端源码（C# 5，单文件）
 ├── src/AssemblyInfo.cs       版本信息
 ├── tools/build.ps1           打包脚本
+├── tools/convert-datajs.ps1  旧版 data.js 转 .md（一次性工具，不进 exe）
+├── tools/convert-datajs.bat  上面那个的快捷入口
 ├── build.bat                 一键打包 -> dist\MyNotes-V<版本>.exe
 ├── samples/                  示例笔记（打包进 exe，首启释放）
 ├── html_note2/               前端
@@ -220,6 +222,25 @@ server.bat
 2. 在 `CHANGELOG.md` 顶部加一节
 3. 运行 `build.bat`，产物自动变成 `dist\MyNotes-V1.2.0.exe`
 4. 把 exe 上传到 GitHub Releases
+
+## 从旧版 data.js 迁移
+
+如果你之前用的是「笔记写在 `data.js` 里」的旧版本，可以用附带的一次性工具转换：
+
+```bat
+tools\convert-datajs.bat
+```
+
+把旧的 `data.js` 拖到它上面，或运行时输入路径。默认输出到项目根目录的 `notes\`。
+
+```bat
+powershell -ExecutionPolicy Bypass -File tools\convert-datajs.ps1 ^
+    -InputFile 旧路径\data.js -OutDir notes
+```
+
+可选参数：`-DryRun` 只预览不写文件，`-Force` 覆盖同名文件。
+
+> 这是开发辅助脚本，只跑一次，**不会被打包进 exe**。
 
 ## 兼容性
 
