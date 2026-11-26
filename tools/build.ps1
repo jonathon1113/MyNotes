@@ -89,6 +89,11 @@ $zipKb = [math]::Round((Get-Item $ZipPath).Length / 1KB)
 Write-Host ("        => assets.zip  " + $zipKb + " KB")
 
 Write-Host '  [2/3] 编译 KB.exe' -ForegroundColor Cyan
+$iconPath = Join-Path $Root 'html_note2\assets\app.ico'
+if (-not (Test-Path -LiteralPath $iconPath)) {
+    Write-Host '        未找到图标，正在生成…' -ForegroundColor Yellow
+    & (Join-Path $ToolsDir 'make-icon.ps1') | Out-Null
+}
 if (-not (Test-Path $OutDir)) { New-Item -ItemType Directory -Force -Path $OutDir | Out-Null }
 $exeName = 'MyNotes-V' + $Version + '.exe'
 $exePath = Join-Path $OutDir $exeName
@@ -111,6 +116,7 @@ $cscArgs = @(
     '/langversion:5',
     '/nowarn:1591',
     ('/out:"' + $exePath + '"'),
+    ('/win32icon:"' + $iconPath + '"'),
     ('/resource:"' + $ZipPath + '",KB.assets')
 )
 foreach ($r in $refs) {
