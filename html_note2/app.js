@@ -1,0 +1,1049 @@
+/**
+ * 知识库 - 功能逻辑（行为层）
+ * 负责所有交互逻辑：目录树、搜索、渲染、主题切换等
+ */
+(function () {
+    'use strict';
+
+    /* ========================================
+       全局状态管理
+       ======================================== */
+    const AppState = {
+        currentNote: null,       // 当前展示的笔记对象
+        searchQuery: '',         // 搜索关键词
+        darkMode: false,         // 暗黑模式状态
+        expandedCategories: [],  // 展开的分类列表
+        activeTag: null,         // 当前选中的标签
+        searchDebounceTimer: null // 搜索防抖定时器
+    };
+
+    /* ========================================
+       DOM 元素缓存
+       ======================================== */
+    const DOM = {
+        progressBar: document.getElementById('progress-bar'),
+        sidebar: document.getElementById('sidebar'),
+        sidebarToggle: document.getElementById('sidebar-toggle'),
+        sidebarOverlay: document.getElementById('sidebar-overlay'),
+        searchInput: document.getElementById('search-input'),
+        searchClear: document.getElementById('search-clear'),
+        searchResults: document.getElementById('search-results'),
+        searchResultsCount: document.getElementById('search-results-count'),
+        searchResultsList: document.getElementById('search-results-list'),
+        searchResultsClose: document.getElementById('search-results-close'),
+        themeToggle: document.getElementById('theme-toggle'),
+        tree: document.getElementById('tree'),
+        noteCount: document.getElementById('note-count'),
+        tagFilter: document.getElementById('tag-filter'),
+        contentArea: document.getElementById('content-area'),
+        welcome: document.getElementById('welcome'),
+        article: document.getElementById('article'),
+        toc: document.getElementById('toc'),
+        tocList: document.getElementById('toc-list'),
+        backToTop: document.getElementById('back-to-top'),
+        notification: document.getElementById('notification'),
+        hljsLightTheme: document.getElementById('hljs-light-theme'),
+        hljsDarkTheme: document.getElementById('hljs-dark-theme')
+    };
+
+    /* ========================================
+       初始化
+       ======================================== */
+    function init() {
+        // 恢复持久化状态
+        restoreState();
+
+        // 渲染目录树和标签
+        renderTree();
+        renderTagFilter();
+        updateNoteCount();
+
+        // 配置 marked
+        configureMarked();
+
+        // 配置 mermaid
+        configureMermaid();
+
+        // 绑定事件
+        bindEvents();
+
+        // 应用主题
+        applyTheme();
+
+        // 根据URL hash尝试打开笔记
+        if (window.location.hash) {
+            var noteId = window.location.hash.slice(1);
+            var note = NOTES.find(function (n) { return n.id === noteId; });
+            if (note) {
+                openNote(note);
+                return;
+            }
+        }
+
+        // 默认打开第一篇笔记
+        if (NOTES && NOTES.length > 0) {
+            openNote(NOTES[0]);
+        }
+    }
+
+    /* ========================================
+       状态持久化
+       ======================================== */
+    function restoreState() {
+        // 恢复暗黑模式
+        var savedDarkMode = localStorage.getItem('kb-dark-mode');
+        AppState.darkMode = savedDarkMode === 'true';
+
+        // 恢复展开的分类
+        var savedExpanded = localStorage.getItem('kb-expanded-categories');
+        if (savedExpanded) {
+            try {
+                AppState.expandedCategories = JSON.parse(savedExpanded);
+            } catch (e) {
+                AppState.expandedCategories = [];
+            }
+        }
+
+        // 如果没有保存过，默认全部展开
+        if (AppState.expandedCategories.length === 0) {
+            var categories = getCategories();
+            AppState.expandedCategories = categories;
+        }
+    }
+
+    function saveExpandedCategories() {
+        localStorage.setItem('kb-expanded-categories', JSON.stringify(AppState.expandedCategories));
+    }
+
+    function saveDarkMode() {
+        localStorage.setItem('kb-dark-mode', AppState.darkMode.toString());
+    }
+
+    /* ========================================
+       目录树渲染
+       ======================================== */
+    function getCategories() {
+        var cats = [];
+        var seen = {};
+        NOTES.forEach(function (note) {
+            if (!seen[note.category]) {
+                seen[note.category] = true;
+                cats.push(note.category);
+            }
+        });
+        return cats;
+    }
+
+    function getNotesByCategory(category) {
+        return NOTES.filter(function (note) { return note.category === category; });
+    }
+
+    function renderTree() {
+        var categories = getCategories();
+        var html = '';
+
+        categories.forEach(function (category) {
+            var isExpanded = AppState.expandedCategories.indexOf(category) !== -1;
+            var notes = getNotesByCategory(category);
+
+            // 标签筛选：只显示包含当前激活标签的笔记
+            if (AppState.activeTag) {
+                notes = notes.filter(function (note) {
+                    return note.tags && note.tags.indexOf(AppState.activeTag) !== -1;
+                });
+            }
+
+            // 如果当前分类下没有匹配的笔记，跳过该分类
+            if (notes.length === 0) return;
+
+            html += '<div class="tree-category">';
+            html += '<div class="tree-category-header' + (isExpanded ? '' : ' collapsed') + '" data-category="' + escapeHtml(category) + '">';
+            html += '<span class="tree-category-arrow">▼</span>';
+            html += '<span class="tree-category-name">' + escapeHtml(category) + '</span>';
+            html += '<span class="tree-category-count">' + notes.length + '</span>';
+            html += '</div>';
+            html += '<div class="tree-items' + (isExpanded ? '' : ' collapsed') + '" style="max-height:' + (isExpanded ? notes.length * 40 + 'px' : '0') + '">';
+
+            notes.forEach(function (note) {
+                var isActive = AppState.currentNote && AppState.currentNote.id === note.id;
+                html += '<div class="tree-item' + (isActive ? ' active' : '') + '" data-note-id="' + escapeHtml(note.id) + '">';
+                html += '<span class="tree-item-title">' + escapeHtml(note.title) + '</span>';
+                html += '</div>';
+            });
+
+            html += '</div></div>';
+        });
+
+        DOM.tree.innerHTML = html;
+    }
+
+    function toggleCategory(category) {
+        var idx = AppState.expandedCategories.indexOf(category);
+        if (idx !== -1) {
+            AppState.expandedCategories.splice(idx, 1);
+        } else {
+            AppState.expandedCategories.push(category);
+        }
+        saveExpandedCategories();
+        renderTree();
+    }
+
+    function updateNoteCount() {
+        var count = NOTES ? NOTES.length : 0;
+        DOM.noteCount.textContent = count + ' 篇';
+    }
+
+    /* ========================================
+       标签筛选
+       ======================================== */
+    function renderTagFilter() {
+        var tagMap = {};
+        NOTES.forEach(function (note) {
+            if (note.tags) {
+                note.tags.forEach(function (tag) {
+                    tagMap[tag] = (tagMap[tag] || 0) + 1;
+                });
+            }
+        });
+
+        // 按出现次数排序
+        var tags = Object.keys(tagMap).sort(function (a, b) {
+            return tagMap[b] - tagMap[a];
+        });
+
+        var html = '';
+        tags.forEach(function (tag) {
+            var isActive = AppState.activeTag === tag;
+            html += '<button class="tag-chip' + (isActive ? ' active' : '') + '" data-tag="' + escapeHtml(tag) + '">';
+            html += escapeHtml(tag);
+            html += '</button>';
+        });
+
+        DOM.tagFilter.innerHTML = html;
+    }
+
+    function filterByTag(tag) {
+        if (AppState.activeTag === tag) {
+            AppState.activeTag = null;
+        } else {
+            AppState.activeTag = tag;
+        }
+        renderTagFilter();
+        renderTree();
+    }
+
+    /* ========================================
+       Markdown 渲染管道
+       ======================================== */
+    var headingCounter = 0; // 全局标题计数器，用于生成唯一ID
+
+    function configureMarked() {
+        if (typeof marked === 'undefined') return;
+
+        // 使用 marked.use() 扩展渲染器（marked v15+ API）
+        marked.use({
+            // extensions for inline tokens (marked v15+)
+            extensions: [
+                {
+                    name: 'highlight',
+                    level: 'inline',
+                    start: (src) => src.indexOf('=='),
+                    tokenizer: (src) => {
+                        var match = src.match(/^==([^\n]+?)==/);
+                        if (match) {
+                            return {
+                                type: 'highlight',
+                                raw: match[0],
+                                text: match[1]
+                            };
+                        }
+                    },
+                    renderer: (token) => {
+                        return '<mark class="md-highlight">' + token.text + '</mark>';
+                    }
+                }
+            ],
+            // 代码块渲染：高亮 + 复制按钮 + 语言标签
+            renderer: {
+                code: function (codeObj) {
+                    // 兼容 marked v15（参数为对象）和旧版（参数为字符串）
+                    var code, language;
+                    if (typeof codeObj === 'object' && codeObj !== null) {
+                        code = codeObj.text || '';
+                        language = codeObj.lang || '';
+                    } else {
+                        code = codeObj;
+                        language = arguments[1] || '';
+                    }
+
+                    // Mermaid 图表特殊处理
+                    if (language === 'mermaid') {
+                        return '<div class="mermaid-wrapper"><div class="mermaid">' + escapeHtml(code) + '</div></div>';
+                    }
+
+                    // 代码高亮
+                    var highlighted = '';
+                    if (typeof hljs !== 'undefined' && language && hljs.getLanguage(language)) {
+                        try {
+                            highlighted = hljs.highlight(code, { language: language }).value;
+                        } catch (e) {
+                            highlighted = escapeHtml(code);
+                        }
+                    } else if (typeof hljs !== 'undefined') {
+                        try {
+                            highlighted = hljs.highlightAuto(code).value;
+                        } catch (e) {
+                            highlighted = escapeHtml(code);
+                        }
+                    } else {
+                        highlighted = escapeHtml(code);
+                    }
+
+                    var langLabel = language ? '<span class="code-lang-label">' + escapeHtml(language) + '</span>' : '';
+                    var copyBtn = '<button class="code-copy-btn" title="复制代码">复制</button>';
+
+                    return '<pre>' + langLabel + copyBtn + '<code class="hljs' + (language ? ' language-' + language : '') + '">' + highlighted + '</code></pre>';
+                },
+
+                // 标题渲染：添加id用于目录跳转
+                heading: function (headingObj) {
+                    // 兼容 marked v15（参数为对象）和旧版（参数为字符串, 数字）
+                    var text, level;
+                    if (typeof headingObj === 'object' && headingObj !== null) {
+                        // v15+: headingObj = {tokens, depth}
+                        text = this.parser ? this.parser.parseInline(headingObj.tokens) : (headingObj.text || '');
+                        level = headingObj.depth;
+                    } else {
+                        text = headingObj;
+                        level = arguments[1];
+                    }
+                    headingCounter++;
+                    var slug = 'heading-' + headingCounter;
+                    return '<h' + level + ' id="' + slug + '">' + text + '</h' + level + '>';
+                }
+            },
+            gfm: { tasks: true },
+            breaks: false
+        });
+    }
+
+    function configureMermaid() {
+        if (typeof mermaid === 'undefined') return;
+        mermaid.initialize({
+            startOnLoad: false,
+            theme: AppState.darkMode ? 'dark' : 'default',
+            securityLevel: 'loose',
+            fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
+        });
+    }
+
+    /* KaTeX 预处理：在 marked 解析前保护公式 */
+    function protectKaTeX(content) {
+        var katexBlocks = [];
+        var katexInlines = [];
+
+        // 保护块级公式 $$...$$
+        content = content.replace(/\$\$([\s\S]*?)\$\$/g, function (match, formula) {
+            katexBlocks.push(formula);
+            return '%%KATEX_BLOCK_' + (katexBlocks.length - 1) + '%%';
+        });
+
+        // 保护行内公式 $...$（但不匹配 $$ 和数字范围如 $100）
+        content = content.replace(/\$([^\$\n]+?)\$/g, function (match, formula) {
+            // 跳过纯数字（如 $100）
+            if (/^\d+(\.\d+)?$/.test(formula)) return match;
+            katexInlines.push(formula);
+            return '%%KATEX_INLINE_' + (katexInlines.length - 1) + '%%';
+        });
+
+        return { content: content, katexBlocks: katexBlocks, katexInlines: katexInlines };
+    }
+
+    /* KaTeX 后处理：渲染占位符 */
+    function renderKaTeX(html, katexBlocks, katexInlines) {
+        if (typeof katex === 'undefined') return html;
+
+        // 渲染块级公式
+        katexBlocks.forEach(function (formula, idx) {
+            try {
+                var rendered = katex.renderToString(formula.trim(), {
+                    displayMode: true,
+                    throwOnError: false
+                });
+                html = html.replace('%%KATEX_BLOCK_' + idx + '%%', '<div class="katex-display">' + rendered + '</div>');
+            } catch (e) {
+                html = html.replace('%%KATEX_BLOCK_' + idx + '%%', '<code class="katex-error">$$' + escapeHtml(formula) + '$$</code>');
+            }
+        });
+
+        // 渲染行内公式
+        katexInlines.forEach(function (formula, idx) {
+            try {
+                var rendered = katex.renderToString(formula.trim(), {
+                    displayMode: false,
+                    throwOnError: false
+                });
+                html = html.replace('%%KATEX_INLINE_' + idx + '%%', rendered);
+            } catch (e) {
+                html = html.replace('%%KATEX_INLINE_' + idx + '%%', '<code class="katex-error">$' + escapeHtml(formula) + '$</code>');
+            }
+        });
+
+        return html;
+    }
+
+    /* 完整渲染管道 */
+    function renderNote(note) {
+        // 0. 重置标题计数器
+        headingCounter = 0;
+
+        // 1. KaTeX 预处理
+        var protectedData = protectKaTeX(note.content);
+
+        // 2. Markdown 解析
+        var html = '';
+        if (typeof marked !== 'undefined') {
+            html = marked.parse(protectedData.content);
+        } else {
+            html = '<pre>' + escapeHtml(note.content) + '</pre>';
+        }
+
+        // 3. KaTeX 后处理
+        html = renderKaTeX(html, protectedData.katexBlocks, protectedData.katexInlines);
+
+        // 4. 构建文章元信息
+        var metaHtml = '<div class="article-meta">';
+        metaHtml += '<h1>' + escapeHtml(note.title) + '</h1>';
+        metaHtml += '<div class="article-meta-info">';
+        metaHtml += '<span>' + escapeHtml(note.category) + '</span>';
+        metaHtml += '<span>更新于 ' + escapeHtml(note.updateTime) + '</span>';
+        metaHtml += '</div>';
+        if (note.tags && note.tags.length > 0) {
+            metaHtml += '<div class="article-tags">';
+            note.tags.forEach(function (tag) {
+                metaHtml += '<span class="article-tag">' + escapeHtml(tag) + '</span>';
+            });
+            metaHtml += '</div>';
+        }
+        metaHtml += '</div>';
+
+        // 注入DOM后，为任务列表项添加class
+        DOM.article.innerHTML = metaHtml + html;
+
+        // 5.1 为任务列表项添加class（marked不会自动添加）
+        var taskListItems = DOM.article.querySelectorAll('li:has(input[type="checkbox"])');
+        taskListItems.forEach(function(li) {
+            li.classList.add('task-list-item');
+        });
+
+        // 6. Mermaid 渲染
+        renderMermaidDiagrams();
+
+        // 7. 生成文章目录
+        generateTOC();
+
+        // 8. 绑定代码复制按钮
+        bindCodeCopyButtons();
+
+        // 9. 绑定任务列表点击事件
+        bindTaskListEvents(note.id);
+    }
+
+    /* ========================================
+       任务列表点击交互
+       ======================================== */
+    function bindTaskListEvents(noteId) {
+        var checkboxes = DOM.article.querySelectorAll('.task-list-item input[type="checkbox"]');
+
+        checkboxes.forEach(function (checkbox, index) {
+            // 恢复保存的状态
+            var savedState = getTaskState(noteId, index);
+            if (savedState !== null) {
+                checkbox.checked = savedState;
+                updateTaskItemStyle(checkbox);
+            }
+
+            // 添加点击事件
+            checkbox.addEventListener('click', function (e) {
+                e.preventDefault();
+                e.stopPropagation();
+
+                // 切换状态
+                checkbox.checked = !checkbox.checked;
+                updateTaskItemStyle(checkbox);
+
+                // 保存状态到localStorage
+                saveTaskState(noteId, index, checkbox.checked);
+
+                // 显示提示
+                var taskText = checkbox.closest('.task-list-item').textContent.trim();
+                showNotification(checkbox.checked ? '✓ 已完成' : '○ 标记为未完成');
+            });
+
+            // 启用checkbox
+            checkbox.disabled = false;
+            checkbox.style.cursor = 'pointer';
+            checkbox.style.opacity = '1';
+        });
+    }
+
+    function updateTaskItemStyle(checkbox) {
+        var li = checkbox.closest('.task-list-item');
+        if (li) {
+            if (checkbox.checked) {
+                li.style.textDecoration = 'line-through';
+                li.style.color = 'var(--text-tertiary)';
+                li.style.opacity = '0.7';
+            } else {
+                li.style.textDecoration = 'none';
+                li.style.color = 'var(--text-primary)';
+                li.style.opacity = '1';
+            }
+        }
+    }
+
+    function saveTaskState(noteId, taskIndex, isChecked) {
+        var key = 'kb-task-' + noteId;
+        var states = JSON.parse(localStorage.getItem(key) || '{}');
+        states[taskIndex] = isChecked;
+        localStorage.setItem(key, JSON.stringify(states));
+    }
+
+    function getTaskState(noteId, taskIndex) {
+        var key = 'kb-task-' + noteId;
+        var states = JSON.parse(localStorage.getItem(key) || '{}');
+        return states.hasOwnProperty(String(taskIndex)) ? states[taskIndex] : null;
+    }
+
+    /* Mermaid 图表渲染 */
+    async function renderMermaidDiagrams() {
+        if (typeof mermaid === 'undefined') return;
+
+        var mermaidElements = DOM.article.querySelectorAll('.mermaid');
+        if (mermaidElements.length === 0) return;
+
+        for (var i = 0; i < mermaidElements.length; i++) {
+            var el = mermaidElements[i];
+            var id = 'mermaid-' + Date.now() + '-' + i;
+            var code = el.textContent.trim();
+
+            try {
+                var result = await mermaid.render(id, code);
+                el.innerHTML = result.svg;
+            } catch (e) {
+                el.innerHTML = '<div class="mermaid-error">Mermaid 渲染失败:\n' + escapeHtml(e.message || String(e)) + '</div>';
+                el.classList.remove('mermaid');
+            }
+        }
+    }
+
+    /* ========================================
+       文章目录（TOC）
+       ======================================== */
+    function generateTOC() {
+        var headings = DOM.article.querySelectorAll('h1, h2, h3, h4');
+        var html = '';
+
+        headings.forEach(function (heading, idx) {
+            // 跳过元信息中的h1
+            if (idx === 0 && heading.closest('.article-meta')) return;
+
+            var level = parseInt(heading.tagName.charAt(1));
+            if (level > 4) return;
+
+            var text = heading.textContent;
+            var id = heading.id || ('toc-heading-' + idx);
+
+            if (!heading.id) {
+                heading.id = id;
+            }
+
+            html += '<li class="toc-item">';
+            html += '<a class="toc-link" data-level="' + level + '" href="#' + id + '">' + escapeHtml(text) + '</a>';
+            html += '</li>';
+        });
+
+        DOM.tocList.innerHTML = html;
+
+        // 监听滚动高亮
+        setupScrollSpy();
+    }
+
+    function setupScrollSpy() {
+        var headings = DOM.article.querySelectorAll('h1[id], h2[id], h3[id], h4[id]');
+
+        // 使用 IntersectionObserver 监听标题可见性
+        if ('IntersectionObserver' in window) {
+            var observer = new IntersectionObserver(function (entries) {
+                entries.forEach(function (entry) {
+                    if (entry.isIntersecting) {
+                        highlightTOCItem(entry.target.id);
+                    }
+                });
+            }, {
+                root: DOM.contentArea,
+                rootMargin: '-80px 0px -60% 0px',
+                threshold: 0
+            });
+
+            headings.forEach(function (heading) {
+                observer.observe(heading);
+            });
+        }
+    }
+
+    function highlightTOCItem(headingId) {
+        // 移除所有高亮
+        var links = DOM.tocList.querySelectorAll('.toc-link');
+        links.forEach(function (link) {
+            link.classList.remove('active');
+        });
+
+        // 高亮当前项
+        var activeLink = DOM.tocList.querySelector('.toc-link[href="#' + headingId + '"]');
+        if (activeLink) {
+            activeLink.classList.add('active');
+        }
+    }
+
+    /* ========================================
+       打开笔记
+       ======================================== */
+    function openNote(note) {
+        AppState.currentNote = note;
+
+        // 显示文章区，隐藏欢迎页
+        DOM.welcome.style.display = 'none';
+        DOM.article.style.display = 'block';
+
+        // 渲染笔记内容
+        renderNote(note);
+
+        // 滚动到顶部
+        DOM.contentArea.scrollTop = 0;
+
+        // 更新目录树激活状态
+        updateTreeActiveState(note.id);
+
+        // 更新URL hash
+        window.location.hash = note.id;
+
+        // 关闭搜索结果
+        closeSearchResults();
+
+        // 移动端：关闭侧边栏
+        if (window.innerWidth < 768) {
+            closeSidebar();
+        }
+    }
+
+    function updateTreeActiveState(noteId) {
+        // 移除所有激活状态
+        var items = DOM.tree.querySelectorAll('.tree-item');
+        items.forEach(function (item) {
+            item.classList.remove('active');
+        });
+
+        // 设置当前激活
+        var activeItem = DOM.tree.querySelector('.tree-item[data-note-id="' + noteId + '"]');
+        if (activeItem) {
+            activeItem.classList.add('active');
+
+            // 确保所属分类展开
+            var category = activeItem.closest('.tree-category');
+            if (category) {
+                var header = category.querySelector('.tree-category-header');
+                var catName = header.getAttribute('data-category');
+                if (header.classList.contains('collapsed')) {
+                    toggleCategory(catName);
+                }
+            }
+        }
+    }
+
+    /* ========================================
+       全文搜索
+       ======================================== */
+    function performSearch(query) {
+        if (!query || query.trim() === '') {
+            closeSearchResults();
+            return;
+        }
+
+        query = query.trim().toLowerCase();
+        var results = [];
+
+        NOTES.forEach(function (note) {
+            var titleMatch = note.title.toLowerCase().indexOf(query) !== -1;
+            var tagMatch = note.tags && note.tags.some(function (tag) { return tag.toLowerCase().indexOf(query) !== -1; });
+            var contentMatch = note.content.toLowerCase().indexOf(query) !== -1;
+
+            if (titleMatch || tagMatch || contentMatch) {
+                var score = 0;
+                if (titleMatch) score += 3;
+                if (tagMatch) score += 2;
+                if (contentMatch) score += 1;
+
+                // 提取内容预览
+                var preview = '';
+                var lowerContent = note.content.toLowerCase();
+                var matchIdx = lowerContent.indexOf(query);
+                if (matchIdx !== -1) {
+                    var start = Math.max(0, matchIdx - 40);
+                    var end = Math.min(note.content.length, matchIdx + query.length + 80);
+                    preview = (start > 0 ? '...' : '') + note.content.substring(start, end).replace(/\n/g, ' ') + (end < note.content.length ? '...' : '');
+                }
+
+                results.push({
+                    note: note,
+                    score: score,
+                    preview: preview,
+                    titleMatch: titleMatch,
+                    tagMatch: tagMatch
+                });
+            }
+        });
+
+        // 按相关度排序
+        results.sort(function (a, b) { return b.score - a.score; });
+
+        showSearchResults(query, results);
+    }
+
+    function showSearchResults(query, results) {
+        DOM.searchResultsCount.textContent = '找到 ' + results.length + ' 个结果';
+
+        var html = '';
+        if (results.length === 0) {
+            html = '<div style="padding:24px;text-align:center;color:var(--text-tertiary);">未找到匹配的笔记</div>';
+        } else {
+            results.forEach(function (result) {
+                var title = highlightText(result.note.title, query);
+                var preview = highlightText(result.preview, query);
+
+                html += '<div class="search-result-item" data-note-id="' + escapeHtml(result.note.id) + '">';
+                html += '<div class="search-result-category">' + escapeHtml(result.note.category) + '</div>';
+                html += '<div class="search-result-title">' + title + '</div>';
+                html += '<div class="search-result-preview">' + preview + '</div>';
+                html += '</div>';
+            });
+        }
+
+        DOM.searchResultsList.innerHTML = html;
+        DOM.searchResults.style.display = 'flex';
+    }
+
+    function highlightText(text, query) {
+        if (!text || !query) return escapeHtml(text || '');
+        var escaped = escapeHtml(text);
+        var escapedQuery = escapeHtml(query);
+        var regex = new RegExp('(' + escapedQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'gi');
+        return escaped.replace(regex, '<span class="search-highlight">$1</span>');
+    }
+
+    function closeSearchResults() {
+        DOM.searchResults.style.display = 'none';
+    }
+
+    /* ========================================
+       暗黑模式
+       ======================================== */
+    function toggleDarkMode() {
+        AppState.darkMode = !AppState.darkMode;
+        applyTheme();
+        saveDarkMode();
+    }
+
+    function applyTheme() {
+        if (AppState.darkMode) {
+            document.documentElement.setAttribute('data-theme', 'dark');
+            DOM.themeToggle.querySelector('.icon-sun').style.display = 'none';
+            DOM.themeToggle.querySelector('.icon-moon').style.display = 'block';
+            // 切换代码高亮主题
+            DOM.hljsLightTheme.disabled = true;
+            DOM.hljsDarkTheme.disabled = false;
+        } else {
+            document.documentElement.removeAttribute('data-theme');
+            DOM.themeToggle.querySelector('.icon-sun').style.display = 'block';
+            DOM.themeToggle.querySelector('.icon-moon').style.display = 'none';
+            // 切换代码高亮主题
+            DOM.hljsLightTheme.disabled = false;
+            DOM.hljsDarkTheme.disabled = true;
+        }
+
+        // 重新配置 Mermaid 主题
+        if (typeof mermaid !== 'undefined') {
+            mermaid.initialize({
+                startOnLoad: false,
+                theme: AppState.darkMode ? 'dark' : 'default',
+                securityLevel: 'loose'
+            });
+        }
+
+        // 如果当前有打开的笔记，重新渲染以更新 Mermaid 图表主题
+        if (AppState.currentNote) {
+            renderNote(AppState.currentNote);
+        }
+    }
+
+    /* ========================================
+       代码复制
+       ======================================== */
+    function bindCodeCopyButtons() {
+        var copyBtns = DOM.article.querySelectorAll('.code-copy-btn');
+        copyBtns.forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                var pre = btn.closest('pre');
+                var code = pre.querySelector('code');
+                var text = code.textContent;
+
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    navigator.clipboard.writeText(text).then(function () {
+                        showCopySuccess(btn);
+                    }).catch(function () {
+                        fallbackCopy(text, btn);
+                    });
+                } else {
+                    fallbackCopy(text, btn);
+                }
+            });
+        });
+    }
+
+    function fallbackCopy(text, btn) {
+        var textarea = document.createElement('textarea');
+        textarea.value = text;
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        try {
+            document.execCommand('copy');
+            showCopySuccess(btn);
+        } catch (e) {
+            showNotification('复制失败，请手动复制');
+        }
+        document.body.removeChild(textarea);
+    }
+
+    function showCopySuccess(btn) {
+        btn.textContent = '已复制';
+        btn.classList.add('copied');
+        setTimeout(function () {
+            btn.textContent = '复制';
+            btn.classList.remove('copied');
+        }, 2000);
+    }
+
+    /* ========================================
+       侧边栏控制
+       ======================================== */
+    function toggleSidebar() {
+        if (window.innerWidth < 768) {
+            // 移动端：抽屉模式
+            if (DOM.sidebar.classList.contains('open')) {
+                closeSidebar();
+            } else {
+                openSidebar();
+            }
+        } else {
+            // 桌面端：折叠模式
+            DOM.sidebar.classList.toggle('collapsed');
+        }
+    }
+
+    function openSidebar() {
+        DOM.sidebar.classList.add('open');
+        DOM.sidebar.classList.remove('collapsed');
+        DOM.sidebarOverlay.classList.add('open');
+    }
+
+    function closeSidebar() {
+        DOM.sidebar.classList.remove('open');
+        DOM.sidebarOverlay.classList.remove('open');
+    }
+
+    /* ========================================
+       阅读进度条
+       ======================================== */
+    function updateProgressBar() {
+        var scrollTop = DOM.contentArea.scrollTop;
+        var scrollHeight = DOM.contentArea.scrollHeight - DOM.contentArea.clientHeight;
+        var progress = scrollHeight > 0 ? (scrollTop / scrollHeight) * 100 : 0;
+        DOM.progressBar.style.width = Math.min(100, progress) + '%';
+    }
+
+    /* ========================================
+       返回顶部
+       ======================================== */
+    function updateBackToTop() {
+        if (DOM.contentArea.scrollTop > 300) {
+            DOM.backToTop.classList.add('visible');
+        } else {
+            DOM.backToTop.classList.remove('visible');
+        }
+    }
+
+    /* ========================================
+       通知提示
+       ======================================== */
+    var notificationTimer = null;
+    function showNotification(message) {
+        DOM.notification.textContent = message;
+        DOM.notification.style.display = 'block';
+
+        // 强制重排后添加 show 类
+        DOM.notification.offsetHeight;
+        DOM.notification.classList.add('show');
+
+        if (notificationTimer) clearTimeout(notificationTimer);
+        notificationTimer = setTimeout(function () {
+            DOM.notification.classList.remove('show');
+            setTimeout(function () {
+                DOM.notification.style.display = 'none';
+            }, 250);
+        }, 2500);
+    }
+
+    /* ========================================
+       事件绑定
+       ======================================== */
+    function bindEvents() {
+        // 侧边栏切换
+        DOM.sidebarToggle.addEventListener('click', toggleSidebar);
+        DOM.sidebarOverlay.addEventListener('click', closeSidebar);
+
+        // 目录树点击（事件委托）
+        DOM.tree.addEventListener('click', function (e) {
+            // 分类折叠/展开
+            var categoryHeader = e.target.closest('.tree-category-header');
+            if (categoryHeader) {
+                var cat = categoryHeader.getAttribute('data-category');
+                toggleCategory(cat);
+                return;
+            }
+
+            // 笔记点击
+            var treeItem = e.target.closest('.tree-item');
+            if (treeItem) {
+                var noteId = treeItem.getAttribute('data-note-id');
+                var note = NOTES.find(function (n) { return n.id === noteId; });
+                if (note) {
+                    openNote(note);
+                }
+                return;
+            }
+        });
+
+        // 标签筛选点击（事件委托）
+        DOM.tagFilter.addEventListener('click', function (e) {
+            var chip = e.target.closest('.tag-chip');
+            if (chip) {
+                var tag = chip.getAttribute('data-tag');
+                filterByTag(tag);
+            }
+        });
+
+        // 搜索输入
+        DOM.searchInput.addEventListener('input', function () {
+            var value = DOM.searchInput.value;
+            DOM.searchClear.style.display = value ? 'block' : 'none';
+
+            // 防抖搜索
+            if (AppState.searchDebounceTimer) {
+                clearTimeout(AppState.searchDebounceTimer);
+            }
+            AppState.searchDebounceTimer = setTimeout(function () {
+                performSearch(value);
+            }, 300);
+        });
+
+        // 搜索清除
+        DOM.searchClear.addEventListener('click', function () {
+            DOM.searchInput.value = '';
+            DOM.searchClear.style.display = 'none';
+            closeSearchResults();
+        });
+
+        // 搜索结果点击（事件委托）
+        DOM.searchResultsList.addEventListener('click', function (e) {
+            var item = e.target.closest('.search-result-item');
+            if (item) {
+                var noteId = item.getAttribute('data-note-id');
+                var note = NOTES.find(function (n) { return n.id === noteId; });
+                if (note) {
+                    openNote(note);
+                }
+            }
+        });
+
+        // 搜索结果关闭
+        DOM.searchResultsClose.addEventListener('click', closeSearchResults);
+
+        // Ctrl+K 快捷键聚焦搜索
+        document.addEventListener('keydown', function (e) {
+            if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
+                e.preventDefault();
+                DOM.searchInput.focus();
+                DOM.searchInput.select();
+            }
+            if (e.key === 'Escape') {
+                closeSearchResults();
+                DOM.searchInput.blur();
+            }
+        });
+
+        // 暗黑模式切换
+        DOM.themeToggle.addEventListener('click', toggleDarkMode);
+
+        // 内容区滚动事件
+        DOM.contentArea.addEventListener('scroll', function () {
+            updateProgressBar();
+            updateBackToTop();
+        });
+
+        // 返回顶部
+        DOM.backToTop.addEventListener('click', function () {
+            DOM.contentArea.scrollTo({ top: 0, behavior: 'smooth' });
+        });
+
+        // TOC 目录点击（事件委托）
+        DOM.tocList.addEventListener('click', function (e) {
+            var link = e.target.closest('.toc-link');
+            if (link) {
+                e.preventDefault();
+                var targetId = link.getAttribute('href').slice(1);
+                var targetEl = document.getElementById(targetId);
+                if (targetEl) {
+                    targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }
+            }
+        });
+
+        // 窗口大小变化
+        window.addEventListener('resize', function () {
+            if (window.innerWidth >= 768) {
+                closeSidebar();
+            }
+        });
+    }
+
+    /* ========================================
+       工具函数
+       ======================================== */
+    function escapeHtml(text) {
+        if (!text) return '';
+        var div = document.createElement('div');
+        div.textContent = text;
+        return div.innerHTML;
+    }
+
+    /* ========================================
+       启动应用
+       ======================================== */
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', init);
+    } else {
+        init();
+    }
+})();
