@@ -112,9 +112,15 @@
                     </span>
                 </div>
                 <div class="editor-fields">
-                    <input type="text" id="editor-title" placeholder="标题 title" autocomplete="off">
-                    <input type="text" id="editor-category" placeholder="分类 category" autocomplete="off">
-                    <input type="text" id="editor-tags" placeholder="标签 tags（逗号分隔）" autocomplete="off">
+                    <label class="editor-field"><span>标题</span>
+                        <input type="text" id="editor-title" placeholder="标题" autocomplete="off">
+                    </label>
+                    <label class="editor-field"><span>分类</span>
+                        <input type="text" id="editor-category" placeholder="分类" autocomplete="off">
+                    </label>
+                    <label class="editor-field"><span>标签（逗号分隔）</span>
+                        <input type="text" id="editor-tags" placeholder="标签, 标签" autocomplete="off">
+                    </label>
                 </div>
                 <div id="editor-wysiwyg" class="editor-wysiwyg article" contenteditable="true" spellcheck="false"></div>
                 <textarea id="editor-body" spellcheck="false" placeholder="Markdown 正文…" style="display:none;"></textarea>
