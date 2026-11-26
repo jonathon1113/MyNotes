@@ -36,34 +36,88 @@ const KB = {
             this.notes = this.embeddedNotes();
             return this.notes;
         }
-        try {
-            var index = await this.request('notes');
-            if (!Array.isArray(index)) throw new Error('索引格式不正确');
-            var notes = await Promise.all(index.map(async function (meta) {
-                var text = await fetch(meta.path, { cache: 'no-store' }).then(function (r) {
-                    if (!r.ok) throw new Error(meta.path + ' → HTTP ' + r.status);
-                    return r.text();
-                });
-                var parsed = KB.parseFrontmatter(text);
-                return {
-                    id:       parsed.meta.id       || meta.id,
-                    title:    parsed.meta.title    || meta.title,
-                    category: parsed.meta.category || meta.category,
-                    tags:     parsed.meta.tags     || meta.tags || [],
-                    updateTime: parsed.meta.updateTime || meta.updateTime,
-                    content:  parsed.body,
-                    path:     meta.path
-                };
-            }));
-            this.mode = 'api';
-            this.notes = notes;
-            try { this.meta = await this.request('meta'); } catch (e) { this.meta = null; }
-        } catch (e) {
-            console.warn('[KB] 服务端加载失败，回落到内嵌数据：', e);
+
+        // 最多试 3 次；每次都带超时，避免一直转圈
+        var lastErr = null;
+        for (var attempt = 0; attempt < 3; attempt++) {
+            try {
+                var index = await this.request('notes');
+                if (!Array.isArray(index)) throw new Error('索引格式不正确');
+
+                var failed = 0;
+                var notes = await Promise.all(index.map(async function (meta) {
+                    try {
+                        var res = await KB.fetchWithTimeout(meta.path, { cache: 'no-store' }, 15000);
+                        if (!res.ok) throw new Error('HTTP ' + res.status);
+                        var text = await res.text();
+                        var parsed = KB.parseFrontmatter(text);
+                        return {
+                            id:       parsed.meta.id       || meta.id,
+                            title:    parsed.meta.title    || meta.title,
+                            category: parsed.meta.category || meta.category,
+                            tags:     parsed.meta.tags     || meta.tags || [],
+                            updateTime: parsed.meta.updateTime || meta.updateTime,
+                            content:  parsed.body,
+                            path:     meta.path
+                        };
+                    } catch (oneErr) {
+                        // 单个文件坏了不应该拖垮整个知识库
+                        failed++;
+                        console.warn('[KB] 跳过无法读取的笔记：' + meta.path, oneErr);
+                        return null;
+                    }
+                }));
+                notes = notes.filter(function (n) { return n !== null; });
+
+                this.mode = 'api';
+                this.notes = notes;
+                this.error = null;
+                this.failedCount = failed;
+                try { this.meta = await this.request('meta'); } catch (e) { this.meta = null; }
+                return this.notes;
+            } catch (e) {
+                lastErr = e;
+                if (attempt < 2) await new Promise(function (r) { setTimeout(r, 500); });
+            }
+        }
+
+        // 服务端彻底连不上：如果本地有内嵌数据就退回只读，否则明确报错
+        var embedded = this.embeddedNotes();
+        if (embedded.length > 0) {
+            console.warn('[KB] 服务端加载失败，回落到内嵌数据：', lastErr);
             this.mode = 'embedded';
-            this.notes = this.embeddedNotes();
+            this.notes = embedded;
+            this.error = null;
+        } else {
+            this.mode = 'error';
+            this.notes = [];
+            this.error = (lastErr && lastErr.message) ? lastErr.message : '无法连接到本地服务';
         }
         return this.notes;
+    },
+
+    /* 带超时的 fetch：避免请求挂住导致页面一直空白 */
+    fetchWithTimeout(url, opts, ms) {
+        opts = opts || {};
+        return new Promise(function (resolve, reject) {
+            var settled = false;
+            var timer = setTimeout(function () {
+                if (settled) return;
+                settled = true;
+                reject(new Error('请求超时：' + url));
+            }, ms || 15000);
+            fetch(url, opts).then(function (r) {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                resolve(r);
+            }).catch(function (e) {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                reject(e);
+            });
+        });
     },
 
     embeddedNotes() {
@@ -81,10 +135,10 @@ const KB = {
     },
 
     async request(endpoint) {
-        var res = await fetch(this.apiBase + endpoint, {
+        var res = await this.fetchWithTimeout(this.apiBase + endpoint, {
             cache: 'no-store',
             headers: this.headers()
-        });
+        }, 15000);
         if (!res.ok) throw new Error('HTTP ' + res.status);
         return res.json();
     },
@@ -127,11 +181,11 @@ const KB = {
 
         var content = this.buildFrontmatter(note) + '\n' + String(note.content || '').replace(/^\n+/, '');
 
-        var res = await fetch(this.apiBase + 'save', {
+        var res = await this.fetchWithTimeout(this.apiBase + 'save', {
             method: 'POST',
             headers: Object.assign({ 'Content-Type': 'application/json' }, this.headers()),
             body: JSON.stringify({ path: path, content: content })
-        });
+        }, 20000);
 
         if (res.status === 401) {
             var t = prompt('服务器启用了写令牌，请输入（启动参数 --token=xxx）：');

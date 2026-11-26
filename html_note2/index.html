@@ -84,6 +84,15 @@
 
         <!-- 中间：文章内容区域 -->
         <main id="content-area" class="content-area">
+            <!-- 启动加载 / 错误提示层 -->
+            <div id="boot-overlay" class="boot-overlay">
+                <div class="boot-box">
+                    <div class="boot-spinner" id="boot-spinner"></div>
+                    <div id="boot-text" class="boot-text">正在加载笔记…</div>
+                    <div id="boot-detail" class="boot-detail"></div>
+                    <button id="boot-retry" class="editor-btn editor-btn-primary" style="display:none;">重试</button>
+                </div>
+            </div>
             <!-- 欢迎页 -->
             <div id="welcome" class="welcome">
                 <div class="welcome-inner">

@@ -46,6 +46,11 @@
         hljsDarkTheme: document.getElementById('hljs-dark-theme'),
         modeBadge: document.getElementById('mode-badge'),
         newNoteBtn: document.getElementById('btn-new-note'),
+        bootOverlay: document.getElementById('boot-overlay'),
+        bootSpinner: document.getElementById('boot-spinner'),
+        bootText: document.getElementById('boot-text'),
+        bootDetail: document.getElementById('boot-detail'),
+        bootRetry: document.getElementById('boot-retry'),
         editorPanel: document.getElementById('editor-panel'),
         editorTitle: document.getElementById('editor-title'),
         editorCategory: document.getElementById('editor-category'),
@@ -75,6 +80,17 @@
         await KB.init();
         updateModeBadge();
         populateCategoryList();
+
+        // 加载失败时给出明确提示，而不是留下白屏
+        if (KB.mode === 'error') {
+            showBootError(KB.error);
+            bindBootRetry();
+            return;
+        }
+        hideBootOverlay();
+        if (KB.failedCount && KB.failedCount > 0) {
+            showNotification('有 ' + KB.failedCount + ' 篇笔记读取失败，已跳过');
+        }
 
         // 渲染目录树和标签
         renderTree();
@@ -609,22 +625,40 @@
     async function renderMermaidIn(root) {
         var mermaidElements = root.querySelectorAll('.mermaid');
         if (mermaidElements.length === 0) return;
-        try { await ensureMermaid(); } catch (e) { return; }
+
+        // 先把源码存下来并放一个占位，避免渲染库加载期间看起来是空白
+        for (var p = 0; p < mermaidElements.length; p++) {
+            var pe = mermaidElements[p];
+            if (!pe.getAttribute('data-src')) pe.setAttribute('data-src', pe.textContent.trim());
+            pe.innerHTML = '<div class="mermaid-loading">图表加载中…</div>';
+        }
+
+        try {
+            await ensureMermaid();
+        } catch (e) {
+            // 渲染库没加载出来时，至少把源码显示出来，而不是留个空白块
+            for (var f = 0; f < mermaidElements.length; f++) {
+                var fe = mermaidElements[f];
+                fe.innerHTML = '<div class="mermaid-error">图表组件加载失败</div>' +
+                               '<pre class="mermaid-fallback"><code>' +
+                               escapeHtml(fe.getAttribute('data-src') || '') + '</code></pre>';
+            }
+            return;
+        }
         if (typeof mermaid === 'undefined') return;
 
         for (var i = 0; i < mermaidElements.length; i++) {
             var el = mermaidElements[i];
             var id = 'mermaid-' + Date.now() + '-' + i;
-            var code = el.textContent.trim();
-            // 保存原始定义：渲染成 SVG 后源码就没了，
-            // 但「直接编辑」需要把它反序列化回 ```mermaid 代码块。
-            el.setAttribute('data-src', code);
+            // 原始定义在占位前就存进 data-src 了：
+            // 渲染成 SVG 后源码就没了，但「直接编辑」需要它反序列化回代码块。
+            var code = el.getAttribute('data-src') || '';
 
             try {
                 var result = await mermaid.render(id, code);
                 el.innerHTML = result.svg;
             } catch (e) {
-                el.innerHTML = '<div class="mermaid-error">Mermaid 渲染失败:\n' + escapeHtml(e.message || String(e)) + '</div>';
+                el.innerHTML = '<div class="mermaid-error">图表渲染失败：' + escapeHtml(e.message || String(e)) + '</div>';
                 el.classList.remove('mermaid');
             }
         }
@@ -1226,6 +1260,36 @@
        模式标识 & 笔记编辑
        ======================================== */
     var editing = null;   // 正在编辑的笔记副本
+
+    function hideBootOverlay() {
+        if (DOM.bootOverlay) DOM.bootOverlay.classList.add('hidden');
+    }
+
+    function showBootError(message) {
+        if (!DOM.bootOverlay) return;
+        DOM.bootOverlay.classList.remove('hidden');
+        DOM.bootOverlay.classList.add('error');
+        if (DOM.bootSpinner) DOM.bootSpinner.classList.add('hidden');
+        if (DOM.bootText) DOM.bootText.textContent = '无法加载笔记';
+        if (DOM.bootDetail) {
+            DOM.bootDetail.innerHTML =
+                escapeHtml(message || '未知错误') +
+                '<br><br>常见原因：<br>' +
+                '1. 服务程序没有启动，或已经退出<br>' +
+                '2. 端口被别的程序占用<br>' +
+                '3. 用错地址访问（默认 http://127.0.0.1:8080/）';
+        }
+        if (DOM.bootRetry) DOM.bootRetry.style.display = 'inline-block';
+    }
+
+    function bindBootRetry() {
+        if (!DOM.bootRetry) return;
+        DOM.bootRetry.onclick = function () {
+            DOM.bootRetry.disabled = true;
+            DOM.bootRetry.textContent = '正在重试…';
+            location.reload();
+        };
+    }
 
     function updateModeBadge() {
         var el = DOM.modeBadge;

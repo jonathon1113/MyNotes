@@ -7,6 +7,7 @@ using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 
@@ -41,6 +42,8 @@ namespace MyNotes
         private static string NotesDir = "notes";
         private static readonly Dictionary<string, byte[]> Assets =
             new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        private static readonly Dictionary<string, string> AssetETag =
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         private static volatile bool Stopping = false;
         private static TcpListener Listener = null;
 
@@ -63,8 +66,8 @@ namespace MyNotes
                 LoadConfigFile();
                 ParseArgs(args);
                 ApplyNotesDir();
-                EnsureDataDir();
                 LoadAssets();
+                EnsureDataDir();
                 return RunServer();
             }
             catch (Exception ex)
@@ -341,129 +344,43 @@ namespace MyNotes
 
         private static void EnsureDataDir()
         {
-            if (!Directory.Exists(NotesDir))
+            if (Directory.Exists(NotesDir)) return;
+            Directory.CreateDirectory(NotesDir);
+
+            // 内置示例笔记（打包时放在 samples/ 下）首次运行释放到 notes/
+            int wrote = 0;
+            foreach (KeyValuePair<string, byte[]> kv in Assets)
             {
-                Directory.CreateDirectory(NotesDir);
-                WriteSample(NotesDir, "示例-快速上手.md", SampleQuickStart());
-                WriteSample(NotesDir, "示例-任务清单.md", SampleTasks());
-                WriteSample(NotesDir, "示例-代码与公式.md", SampleCode());
+                if (!kv.Key.StartsWith("samples/", StringComparison.OrdinalIgnoreCase)) continue;
+                string name = kv.Key.Substring(8);
+                if (name.Length == 0 || name.IndexOf('/') >= 0) continue;
+                string dest = Path.Combine(NotesDir, name);
+                if (File.Exists(dest)) continue;
+                try
+                {
+                    File.WriteAllBytes(dest, kv.Value);
+                    wrote++;
+                }
+                catch { }
             }
-        }
 
-        private static void WriteSample(string dir, string name, string content)
-        {
-            string full = Path.Combine(dir, name);
-            if (File.Exists(full)) return;
-            File.WriteAllText(full, content, new UTF8Encoding(false));
-        }
-
-        private static string SampleQuickStart()
-        {
-            StringBuilder sb = new StringBuilder();
-            sb.AppendLine("---");
-            sb.AppendLine("id: 示例-快速上手");
-            sb.AppendLine("title: \"示例 · 快速上手\"");
-            sb.AppendLine("category: \"示例\"");
-            sb.AppendLine("tags: [示例, 入门]");
-            sb.AppendLine("updateTime: 2026-01-01");
-            sb.AppendLine("---");
-            sb.AppendLine();
-            sb.AppendLine("# 快速上手");
-            sb.AppendLine();
-            sb.AppendLine("这是 `notes` 目录下的一份普通 Markdown 文件，可以直接编辑。");
-            sb.AppendLine();
-            sb.AppendLine("## 怎么新增笔记");
-            sb.AppendLine();
-            sb.AppendLine("1. 点右上角「＋ 新建笔记」");
-            sb.AppendLine("2. 填标题、分类、标签");
-            sb.AppendLine("3. 写正文，Ctrl+S 保存");
-            sb.AppendLine();
-            sb.AppendLine("也可以直接在本文件夹里新建一个 `.md` 文件，格式见下方「笔记格式」。");
-            sb.AppendLine();
-            sb.AppendLine("## 笔记格式");
-            sb.AppendLine();
-            sb.AppendLine("文件开头的 `---` 之间是元信息，必须包含 id / title / category / tags / updateTime：");
-            sb.AppendLine();
-            sb.AppendLine("```markdown");
-            sb.AppendLine("---");
-            sb.AppendLine("id: my-note");
-            sb.AppendLine("title: \"标题\"");
-            sb.AppendLine("category: \"分类\"");
-            sb.AppendLine("tags: [标签1, 标签2]");
-            sb.AppendLine("updateTime: 2026-01-01");
-            sb.AppendLine("---");
-            sb.AppendLine("```");
-            sb.AppendLine();
-            sb.AppendLine("> 分类是自由文本，写一个新名字就等于新增了一个分类。");
-            return sb.ToString();
-        }
-
-        private static string SampleTasks()
-        {
-            StringBuilder sb = new StringBuilder();
-            sb.AppendLine("---");
-            sb.AppendLine("id: 示例-任务清单");
-            sb.AppendLine("title: \"示例 · 任务清单\"");
-            sb.AppendLine("category: \"示例\"");
-            sb.AppendLine("tags: [示例, 任务]");
-            sb.AppendLine("updateTime: 2026-01-01");
-            sb.AppendLine("---");
-            sb.AppendLine();
-            sb.AppendLine("# 任务清单");
-            sb.AppendLine();
-            sb.AppendLine("勾选状态保存在浏览器本地，不会改动画盘文件。");
-            sb.AppendLine();
-            sb.AppendLine("- [ ] 整理上周的会议纪要");
-            sb.AppendLine("- [ ] 备份 config.txt");
-            sb.AppendLine("- [x] 完成首次启动");
-            sb.AppendLine();
-            sb.AppendLine("## 表格");
-            sb.AppendLine();
-            sb.AppendLine("| 项目 | 状态 |");
-            sb.AppendLine("|------|------|");
-            sb.AppendLine("| 服务 | 正常 |");
-            sb.AppendLine("| 备份 | 待做 |");
-            return sb.ToString();
-        }
-
-        private static string SampleCode()
-        {
-            StringBuilder sb = new StringBuilder();
-            sb.AppendLine("---");
-            sb.AppendLine("id: 示例-代码与公式");
-            sb.AppendLine("title: \"示例 · 代码与公式\"");
-            sb.AppendLine("category: \"示例\"");
-            sb.AppendLine("tags: [示例, 代码]");
-            sb.AppendLine("updateTime: 2026-01-01");
-            sb.AppendLine("---");
-            sb.AppendLine();
-            sb.AppendLine("# 代码与公式");
-            sb.AppendLine();
-            sb.AppendLine("## 代码块");
-            sb.AppendLine();
-            sb.AppendLine("```bash");
-            sb.AppendLine("# 列出监听的端口");
-            sb.AppendLine("netstat -ano | findstr LISTENING");
-            sb.AppendLine("```");
-            sb.AppendLine();
-            sb.AppendLine("## 公式");
-            sb.AppendLine();
-            sb.AppendLine("块级公式：");
-            sb.AppendLine();
-            sb.AppendLine("$$");
-            sb.AppendLine("E = mc^2");
-            sb.AppendLine("$$");
-            sb.AppendLine();
-            sb.AppendLine("行内公式：$a^2 + b^2 = c^2$");
-            sb.AppendLine();
-            sb.AppendLine("## 流程图");
-            sb.AppendLine();
-            sb.AppendLine("```mermaid");
-            sb.AppendLine("flowchart LR");
-            sb.AppendLine("    A[启动] --> B[打开浏览器]");
-            sb.AppendLine("    B --> C[编辑笔记]");
-            sb.AppendLine("```");
-            return sb.ToString();
+            // 兜底：万一没嵌入示例，至少给一篇能打开的最小笔记
+            if (wrote == 0)
+            {
+                StringBuilder sb = new StringBuilder();
+                sb.AppendLine("---");
+                sb.AppendLine("id: welcome");
+                sb.AppendLine("title: \"欢迎使用\"");
+                sb.AppendLine("category: \"开始使用\"");
+                sb.AppendLine("tags: [入门]");
+                sb.AppendLine("updateTime: " + DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+                sb.AppendLine("---");
+                sb.AppendLine();
+                sb.AppendLine("# 欢迎使用");
+                sb.AppendLine();
+                sb.AppendLine("把你的 Markdown 文件放进 notes 文件夹，刷新页面即可看到。");
+                File.WriteAllText(Path.Combine(NotesDir, "welcome.md"), sb.ToString(), new UTF8Encoding(false));
+            }
         }
 
         /* ================= 内置资源 ================= */
@@ -485,9 +402,22 @@ namespace MyNotes
                         MemoryStream ms = new MemoryStream();
                         es.CopyTo(ms);
                         string key = e.FullName.Replace('\\', '/').TrimStart('/');
-                        Assets[key] = ms.ToArray();
+                        byte[] data = ms.ToArray();
+                        Assets[key] = data;
+                        AssetETag[key] = HashHex(data);
                     }
                 }
+            }
+        }
+
+        private static string HashHex(byte[] data)
+        {
+            using (MD5 md5 = MD5.Create())
+            {
+                byte[] h = md5.ComputeHash(data);
+                StringBuilder sb = new StringBuilder(h.Length * 2);
+                for (int i = 0; i < h.Length; i++) sb.Append(h[i].ToString("x2", CultureInfo.InvariantCulture));
+                return sb.ToString();
             }
         }
 
@@ -766,17 +696,15 @@ namespace MyNotes
             {
                 try
                 {
-                    if (!Listener.Pending())
-                    {
-                        Thread.Sleep(60);
-                        continue;
-                    }
+                    // 阻塞等待连接：不再轮询，新连接没有任何额外延迟
+                    // （之前每 60ms 轮询一次，首屏 30 多个资源会被拖慢）
                     TcpClient client = Listener.AcceptTcpClient();
                     ThreadPool.QueueUserWorkItem(HandleClient, client);
                 }
                 catch
                 {
-                    if (!Stopping) Thread.Sleep(60);
+                    if (Stopping) break;
+                    Thread.Sleep(50);
                 }
             }
         }
@@ -844,7 +772,7 @@ namespace MyNotes
                 return;
             }
 
-            ServeAsset(ns, path);
+            ServeAsset(ns, path, headers);
         }
 
         private static void HandleSave(NetworkStream ns, Dictionary<string, string> headers, byte[] body,
@@ -964,7 +892,7 @@ namespace MyNotes
             catch { Send(ns, 500, "Internal Server Error", "text/plain; charset=utf-8", Encoding.UTF8.GetBytes("500")); }
         }
 
-        private static void ServeAsset(NetworkStream ns, string path)
+        private static void ServeAsset(NetworkStream ns, string path, Dictionary<string, string> headers)
         {
             string key = path.TrimStart('/');
             if (key.Length == 0) key = "index.html";
@@ -977,7 +905,17 @@ namespace MyNotes
             byte[] data;
             if (Assets.TryGetValue(key, out data))
             {
-                Send(ns, 200, "OK", MimeType(key), data);
+                string etag = "\"" + AssetETag[key] + "\"";
+                string inm;
+                if (headers != null && headers.TryGetValue("If-None-Match", out inm) && inm == etag)
+                {
+                    // 内容没变：回 304，浏览器直接用缓存，不再传正文
+                    Send(ns, 304, "Not Modified", "text/plain", new byte[0],
+                         "ETag: " + etag + "\r\nCache-Control: no-cache\r\n");
+                    return;
+                }
+                Send(ns, 200, "OK", MimeType(key), data,
+                     "ETag: " + etag + "\r\nCache-Control: no-cache\r\n");
                 return;
             }
             Send(ns, 404, "Not Found", "text/plain; charset=utf-8", Encoding.UTF8.GetBytes("404 Not Found"));
@@ -1062,11 +1000,17 @@ namespace MyNotes
 
         private static void Send(NetworkStream ns, int code, string reason, string contentType, byte[] body)
         {
+            Send(ns, code, reason, contentType, body, "");
+        }
+
+        private static void Send(NetworkStream ns, int code, string reason, string contentType, byte[] body, string extraHeaders)
+        {
             StringBuilder head = new StringBuilder();
             head.Append("HTTP/1.1 ").Append(code).Append(' ').Append(reason).Append("\r\n");
-            head.Append("Content-Type: ").Append(contentType).Append("\r\n");
+            if (code != 304) head.Append("Content-Type: ").Append(contentType).Append("\r\n");
             head.Append("Content-Length: ").Append(body.Length.ToString(CultureInfo.InvariantCulture)).Append("\r\n");
-            head.Append("Cache-Control: no-store\r\n");
+            if (string.IsNullOrEmpty(extraHeaders)) head.Append("Cache-Control: no-store\r\n");
+            else head.Append(extraHeaders);
             head.Append("Connection: close\r\n");
             head.Append("\r\n");
 

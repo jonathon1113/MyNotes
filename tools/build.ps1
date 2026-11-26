@@ -10,7 +10,8 @@
     不使用 dotnet SDK，也不需要联网。
 #>
 param(
-    [string]$OutDir = ""
+    [string]$OutDir = "",
+    [string]$Version = ""
 )
 
 $ErrorActionPreference = 'Stop'
@@ -20,6 +21,17 @@ $Root     = Split-Path -Parent $ToolsDir
 $Source   = Join-Path $Root 'src\KB.cs'
 $WebDir   = Join-Path $Root 'html_note2'
 if ([string]::IsNullOrWhiteSpace($OutDir)) { $OutDir = Join-Path $Root 'dist' }
+
+# 版本号：优先用 -Version 参数，否则从 src\AssemblyInfo.cs 里读
+if ([string]::IsNullOrWhiteSpace($Version)) {
+    $asmInfoPath = Join-Path $Root 'src\AssemblyInfo.cs'
+    if (Test-Path $asmInfoPath) {
+        $asmText = [System.IO.File]::ReadAllText($asmInfoPath)
+        $m = [regex]::Match($asmText, 'AssemblyVersion\("(\d+\.\d+\.\d+)')
+        if ($m.Success) { $Version = $m.Groups[1].Value }
+    }
+}
+if ([string]::IsNullOrWhiteSpace($Version)) { $Version = '1.0.0' }
 
 if (-not (Test-Path $Source)) { throw "找不到源文件: $Source" }
 if (-not (Test-Path $WebDir)) { throw "找不到前端目录: $WebDir" }
@@ -46,12 +58,29 @@ foreach ($item in $webItems) {
     Write-Host ("        + " + $item)
 }
 
+# exe 模式下永远有服务，不需要 file:// 回落用的 data.js。
+# 去掉这行引用，避免浏览器请求一个必然 404 的资源（首屏会白等 100ms+）。
+$stagedHtml = Join-Path $StageDir 'index.html'
+$htmlText = [System.IO.File]::ReadAllText($stagedHtml, [System.Text.Encoding]::UTF8)
+$htmlNew = [regex]::Replace($htmlText, '(?m)^[ \t]*<script src="data\.js"></script>[ \t]*\r?\n', '')
+if ($htmlNew -ne $htmlText) {
+    [System.IO.File]::WriteAllText($stagedHtml, $htmlNew, (New-Object System.Text.UTF8Encoding($false)))
+    Write-Host '        - 已移除 data.js 引用（exe 模式不需要）'
+}
+
 $assetsSrc = Join-Path $WebDir 'assets'
 if (-not (Test-Path $assetsSrc)) { throw '缺少 assets 目录' }
 $assetsDst = Join-Path $StageDir 'assets'
 Copy-Item $assetsSrc -Destination $assetsDst -Recurse -Force
 $assetCount = @(Get-ChildItem $assetsDst -Recurse -File).Count
 Write-Host ("        + assets/  (" + $assetCount + " 个文件)")
+
+$samplesSrc = Join-Path $Root 'samples'
+if (-not (Test-Path $samplesSrc)) { throw '缺少 samples 目录（示例笔记）' }
+$samplesDst = Join-Path $StageDir 'samples'
+Copy-Item $samplesSrc -Destination $samplesDst -Recurse -Force
+$sampleCount = @(Get-ChildItem $samplesDst -Recurse -File).Count
+Write-Host ("        + samples/ (" + $sampleCount + " 篇示例)")
 
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 if (Test-Path $ZipPath) { Remove-Item $ZipPath -Force }
@@ -61,8 +90,10 @@ Write-Host ("        => assets.zip  " + $zipKb + " KB")
 
 Write-Host '  [2/3] 编译 KB.exe' -ForegroundColor Cyan
 if (-not (Test-Path $OutDir)) { New-Item -ItemType Directory -Force -Path $OutDir | Out-Null }
-$exePath = Join-Path $OutDir 'KB.exe'
+$exeName = 'MyNotes-V' + $Version + '.exe'
+$exePath = Join-Path $OutDir $exeName
 if (Test-Path $exePath) { Remove-Item $exePath -Force }
+Write-Host ("        版本号: " + $Version + "  ->  " + $exeName)
 
 $fwDir = Split-Path -Parent $csc
 $refs = @(

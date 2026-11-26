@@ -7,13 +7,13 @@
 ### 方式一：单文件 exe（推荐分发）
 
 ```
-dist\KB.exe          ← 拷到任意位置即可运行
+dist\MyNotes-V1.0.0.exe   ← 拷到任意位置即可运行
 ```
 
 首次运行会在 exe 同级自动生成：
 
 ```
-KB.exe
+MyNotes-V1.0.0.exe
 config.txt        ← 端口、访问范围、写权限、令牌、笔记目录
 notes\            ← 3 篇通用示例，可以直接改/删
 ```
@@ -59,7 +59,7 @@ Windows 会再问一句 `Terminate batch job (Y/N)?`，按 `Y` 即可。
 MyNotes/
 ├── src/KB.cs                exe 版源码（C# 5，单文件）
 ├── tools/build.ps1          打包脚本
-├── build.bat                一键打包 -> dist\KB.exe
+├── build.bat                一键打包 -> dist\MyNotes-V<版本>.exe
 ├── html_note2/              前端（站点根目录）
 │   ├── index.html
 │   ├── app.js               交互逻辑（目录树/搜索/标签/任务清单/渲染管线）
@@ -95,15 +95,15 @@ MyNotes/
 server.bat [端口] [目录] [--lan] [--readonly] [--token=xxx] [--open]
 ```
 
-exe 版的参数是同一套（`KB.exe --help` 可查）：
+exe 版的参数是同一套（`MyNotes-V1.0.0.exe --help` 可查）：
 
 ```bat
-KB.exe                          按 config.txt 运行
-KB.exe 8081                     换端口
-KB.exe --lan --readonly         局域网只读，本机仍可编辑
-KB.exe --lan --token=abc123     局域网可写（需令牌）
-KB.exe --notes D:\my\notes      指向已有笔记目录
-KB.exe --open                   启动后自动打开浏览器
+MyNotes-V1.0.0.exe               按 config.txt 运行
+MyNotes-V1.0.0.exe 8081          换端口
+MyNotes-V1.0.0.exe --lan --readonly    局域网只读，本机仍可编辑
+MyNotes-V1.0.0.exe --lan --token=abc123  局域网可写（需令牌）
+MyNotes-V1.0.0.exe --notes D:\notes    指向已有笔记目录
+MyNotes-V1.0.0.exe --open             启动后自动打开浏览器
 ```
 
 | 组合 | 效果 |
