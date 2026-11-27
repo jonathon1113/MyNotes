@@ -18,17 +18,17 @@
 
 ## 快速开始
 
-1. 下载 `MyNotes-V1.6.2.exe`（在 Releases 页面）
+1. 下载 `MyNotes-V1.7.0.exe`（在 Releases 页面）
 2. 放到任意文件夹，双击运行
 3. 浏览器打开 `http://127.0.0.1:8080/`
 
 > 双击后**不会出现控制台窗口，这是正常现象**。程序在后台运行，
-> 需要看启动日志时用 `MyNotes-V1.6.2.exe --console`。
+> 需要看启动日志时用 `MyNotes-V1.7.0.exe --console`。
 
 首次运行会在 exe 同级自动生成：
 
 ```
-MyNotes-V1.6.2.exe
+MyNotes-V1.7.0.exe
 config.txt        ← 配置：端口、访问范围、写权限、令牌
 notes\            ← 笔记目录，附带 5 篇功能示例
 image\            ← 图片目录（笔记里插入的图片）
@@ -104,12 +104,29 @@ bind=local         # local=仅本机 / lan=允许局域网
 access=readwrite   # readwrite / readonly / readonly-all
 token=             # 写令牌，留空表示不需要
 notes=             # 笔记目录，留空=同级 notes；也可填绝对路径
+category_order=    # 左侧分类顺序，例：开始使用|工作|学习
 open=false         # 启动后自动打开浏览器
 log=true           # 是否写日志到 log 目录
 console=false      # 是否显示控制台并同步输出日志（调试用，默认无窗口）
 hide=false         # 旧版兼容项；默认已经是无窗口
 allow=             # 局域网白名单：IP 或 CIDR，逗号分隔；留空=不限
 ```
+
+### 左侧分类顺序
+
+不配置时，分类顺序不是按分类名排序，而是按该分类下**文件名最小的笔记**决定。
+例如 `00-开始使用.md` 所属分类会排在 `10-工作.md` 所属分类前面。
+
+想固定顺序，在 `config.txt` 里配置：
+
+```ini
+category_order=开始使用|工作|学习|生活
+```
+
+- 支持 `|`、英文逗号或分号分隔
+- 列出的分类按书写顺序显示
+- 未列出的分类保持原来的文件名顺序，排在后面
+- 改完后点网页上的「重启」或重新启动程序
 
 ### 局域网白名单
 
@@ -142,24 +159,24 @@ allow=192.168.1.10,192.168.1.0/24
 命令行参数优先级高于 `config.txt`。
 
 ```
-MyNotes-V1.6.2.exe [端口] [选项…]
+MyNotes-V1.7.0.exe [端口] [选项…]
 ```
 
 | 示例                                              | 说明                     |
 | ------------------------------------------------- | ------------------------ |
-| `MyNotes-V1.6.2.exe`                              | 按 config.txt 运行（无窗口） |
-| `MyNotes-V1.6.2.exe 8081`                         | 换端口                   |
-| `MyNotes-V1.6.2.exe --lan`                        | 允许局域网访问           |
-| `MyNotes-V1.6.2.exe --lan --readonly`             | 局域网只读，本机可编辑   |
-| `MyNotes-V1.6.2.exe --lan --token=abc123`         | 局域网可写，需令牌       |
-| `MyNotes-V1.6.2.exe --lan --allow=192.168.1.0/24` | 只允许指定网段访问       |
-| `MyNotes-V1.6.2.exe --notes D:\notes`             | 指向已有笔记目录         |
-| `MyNotes-V1.6.2.exe --open`                       | 启动后自动打开浏览器     |
-| `MyNotes-V1.6.2.exe --console`                    | 显示控制台并实时输出日志 |
-| `MyNotes-V1.6.2.exe --no-console`                 | 强制不显示控制台         |
-| `MyNotes-V1.6.2.exe --no-log`                     | 本次不写日志             |
-| `MyNotes-V1.6.2.exe --hide`                       | 旧版兼容：后台无窗口     |
-| `MyNotes-V1.6.2.exe -h`                           | 查看全部参数             |
+| `MyNotes-V1.7.0.exe`                              | 按 config.txt 运行（无窗口） |
+| `MyNotes-V1.7.0.exe 8081`                         | 换端口                   |
+| `MyNotes-V1.7.0.exe --lan`                        | 允许局域网访问           |
+| `MyNotes-V1.7.0.exe --lan --readonly`             | 局域网只读，本机可编辑   |
+| `MyNotes-V1.7.0.exe --lan --token=abc123`         | 局域网可写，需令牌       |
+| `MyNotes-V1.7.0.exe --lan --allow=192.168.1.0/24` | 只允许指定网段访问       |
+| `MyNotes-V1.7.0.exe --notes D:\notes`             | 指向已有笔记目录         |
+| `MyNotes-V1.7.0.exe --open`                       | 启动后自动打开浏览器     |
+| `MyNotes-V1.7.0.exe --console`                    | 显示控制台并实时输出日志 |
+| `MyNotes-V1.7.0.exe --no-console`                 | 强制不显示控制台         |
+| `MyNotes-V1.7.0.exe --no-log`                     | 本次不写日志             |
+| `MyNotes-V1.7.0.exe --hide`                       | 旧版兼容：后台无窗口     |
+| `MyNotes-V1.7.0.exe -h`                           | 查看全部参数             |
 
 停止服务：用 `--console` 启动时，在窗口按 `Q` 或 `Esc`，或按 `Ctrl + C`；
 无窗口运行时使用网页右侧的「■ 停止」。
@@ -249,7 +266,7 @@ MyNotes/
 build.bat
 ```
 
-产物：`dist\MyNotes-V1.6.2.exe`
+产物：`dist\MyNotes-V1.7.0.exe`
 
 版本号来自 `src/AssemblyInfo.cs`，改完重新打包，文件名和 exe 版本信息会一起更新。
 也可以临时指定：`build.bat -Version 1.1.0`。
@@ -265,13 +282,13 @@ server.bat
 
 ## 版本管理
 
-当前版本 **1.6.2**，改动记录见 [CHANGELOG.md](CHANGELOG.md)。
+当前版本 **1.7.0**，改动记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 发版步骤：
 
-1. 改 `src/AssemblyInfo.cs` 里的 `AssemblyVersion`（如 `1.6.2.0`）
+1. 改 `src/AssemblyInfo.cs` 里的 `AssemblyVersion`（如 `1.7.0.0`）
 2. 在 `CHANGELOG.md` 顶部加一节
-3. 运行 `build.bat`，产物自动变成 `dist\MyNotes-V1.6.2.exe`
+3. 运行 `build.bat`，产物自动变成 `dist\MyNotes-V1.7.0.exe`
 4. 把 exe 上传到 GitHub Releases
 
 ## 从旧版 data.js 迁移
@@ -325,7 +342,7 @@ powershell -ExecutionPolicy Bypass -File tools\convert-datajs.ps1 ^
 ## 常见问题
 
 **页面打不开 / 白屏**
-程序没启动或被关了；端口被占用就换一个：`MyNotes-V1.6.2.exe 8081`。
+程序没启动或被关了；端口被占用就换一个：`MyNotes-V1.7.0.exe 8081`。
 页面加载失败时会直接显示原因和「重试」按钮。
 
 **保存报「局域网只读模式」**

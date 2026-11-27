@@ -28,6 +28,7 @@ namespace MyNotes
         public bool Hide = false;           // 无控制台窗口运行
         public bool Console = false;      // 是否附加控制台窗口（默认完全无窗口）
         public string Allow = "";           // 局域网访问白名单（IP 或 CIDR，逗号分隔）
+        public string CategoryOrder = "";   // 左侧分类自定义顺序（| , ; 分隔）
     }
 
     internal sealed class NoteMeta
@@ -405,6 +406,7 @@ namespace MyNotes
                 else if (key == "hide") { Cfg.Hide = ParseBool(val); }
                 else if (key == "console") { Cfg.Console = ParseBool(val); }
                 else if (key == "allow") { Cfg.Allow = val; }
+                else if (key == "category_order" || key == "categoryorder") { Cfg.CategoryOrder = val; }
             }
         }
 
@@ -457,6 +459,11 @@ namespace MyNotes
             sb.AppendLine();
             sb.AppendLine("# 笔记目录（留空 = exe 同级的 notes 文件夹；也可填绝对路径）");
             sb.AppendLine("notes=");
+            sb.AppendLine();
+            sb.AppendLine("# 左侧分类的自定义顺序（可选）");
+            sb.AppendLine("# 按这里列出的顺序显示；未列出的分类排在后面");
+            sb.AppendLine("# 用 | 或逗号分隔，例：category_order=开始使用|工作|学习|生活");
+            sb.AppendLine("category_order=");
             sb.AppendLine();
             sb.AppendLine("# 启动后自动打开浏览器：true / false");
             sb.AppendLine("open=false");
@@ -914,6 +921,7 @@ namespace MyNotes
             Cfg.Log = true;
             Cfg.Hide = false;
             Cfg.Console = false;
+            Cfg.CategoryOrder = "";
         }
 
         private static void AcceptLoop()
@@ -1009,6 +1017,7 @@ namespace MyNotes
                 sb.Append(",\"lan\":").Append(Cfg.Bind == "lan" ? "true" : "false");
                 sb.Append(",\"localClient\":").Append(isLocal ? "true" : "false");
                 sb.Append(",\"canWrite\":").Append(canWrite ? "true" : "false");
+                sb.Append(",\"categoryOrder\":\"").Append(JsonEsc(Cfg.CategoryOrder)).Append("\"");
                 sb.Append("}");
                 return Send(ns, 200, "OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(sb.ToString()));
             }

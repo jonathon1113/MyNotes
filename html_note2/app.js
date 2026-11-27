@@ -174,6 +174,29 @@
                 cats.push(note.category);
             }
         });
+
+        // 默认顺序沿用服务端返回的笔记顺序（文件名升序）。
+        // 配置了 category_order 时，按用户指定的分类顺序排在前面，
+        // 未列出的分类仍保持原来的相对顺序。
+        var configured = KB.meta && KB.meta.categoryOrder;
+        if (configured) {
+            var rank = Object.create(null);
+            String(configured).split(/[|,;]/).forEach(function (name) {
+                var key = name.trim();
+                if (key && !(key in rank)) rank[key] = Object.keys(rank).length;
+            });
+            if (Object.keys(rank).length > 0) {
+                var baseIndex = Object.create(null);
+                cats.forEach(function (name, index) { baseIndex[name] = index; });
+                cats.sort(function (a, b) {
+                    var ra = (a in rank) ? rank[a] : Number.MAX_VALUE;
+                    var rb = (b in rank) ? rank[b] : Number.MAX_VALUE;
+                    if (ra !== rb) return ra - rb;
+                    return baseIndex[a] - baseIndex[b];
+                });
+            }
+        }
+
         return cats;
     }
 
