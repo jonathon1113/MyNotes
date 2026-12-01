@@ -1186,16 +1186,93 @@ namespace MyNotes
             return 200;
         }
 
-        /* 简单防 CSRF：浏览器带了 Origin 就必须是本机地址 */
+        /* 简单防 CSRF：浏览器带了 Origin 就必须和请求的 Host 一致 */
         private static bool IsSameOrigin(Dictionary<string, string> headers)
         {
             string origin;
             if (headers == null || !headers.TryGetValue("Origin", out origin) || string.IsNullOrEmpty(origin))
                 return true;
 
+            string originHost = NormalizeOriginHost(origin.Trim());
+            if (string.IsNullOrEmpty(originHost)) return false;
+
+            // 优先和 Host 头比对：这是浏览器「同源」的标准判定，
+            // 自动兼容 80 / 443 默认端口（浏览器不会在 Origin 里带 :80）。
+            string hostHeader;
+            if (headers.TryGetValue("Host", out hostHeader) && !string.IsNullOrEmpty(hostHeader))
+            {
+                string requestHost = NormalizeRequestHost(hostHeader.Trim());
+                if (!string.IsNullOrEmpty(requestHost))
+                {
+                    if (requestHost == originHost) return true;
+                    // 127.0.0.1 与 localhost 视为同一个本机
+                    if (IsLoopbackHost(requestHost) && IsLoopbackHost(originHost)) return true;
+                    return false;
+                }
+            }
+
+            // 少数客户端不带 Host 头：退回按服务端口判断
             string p = Cfg.Port.ToString(CultureInfo.InvariantCulture);
-            return origin == "http://127.0.0.1:" + p
-                || origin == "http://localhost:" + p;
+            return originHost == "127.0.0.1" || originHost == "localhost"
+                || originHost == "127.0.0.1:" + p || originHost == "localhost:" + p;
+        }
+
+        /* 取 Origin 里的 host[:port]，默认端口（http 80 / https 443）不保留 */
+        private static string NormalizeOriginHost(string origin)
+        {
+            try
+            {
+                Uri u = new Uri(origin);
+                if (u.Scheme != "http" && u.Scheme != "https") return null;
+                string host = u.Host.ToLowerInvariant();
+                if (host.Length == 0) return null;
+                bool defaultPort = (u.Scheme == "http" && u.Port == 80)
+                                || (u.Scheme == "https" && u.Port == 443);
+                if (defaultPort || u.IsDefaultPort) return host;
+                return host + ":" + u.Port.ToString(CultureInfo.InvariantCulture);
+            }
+            catch { return null; }
+        }
+
+        /* Host 头去掉默认端口，和 Origin 归一化后的结果对比 */
+        private static string NormalizeRequestHost(string host)
+        {
+            string h = host.ToLowerInvariant();
+            if (h.StartsWith("[", StringComparison.Ordinal))
+            {
+                // IPv6 字面量：[::1]:8080
+                int close = h.IndexOf(']');
+                if (close > 0)
+                {
+                    string hostOnly = h.Substring(0, close + 1);
+                    string rest = h.Substring(close + 1);
+                    if (rest == ":80") return hostOnly;
+                    return h;
+                }
+                return h;
+            }
+            if (h.EndsWith(":80", StringComparison.Ordinal)) h = h.Substring(0, h.Length - 3);
+            return h;
+        }
+
+        private static bool IsLoopbackHost(string host)
+        {
+            if (string.IsNullOrEmpty(host)) return false;
+            string h = host;
+            if (h.StartsWith("[", StringComparison.Ordinal))
+            {
+                int close = h.IndexOf(']');
+                if (close > 0) h = h.Substring(0, close + 1);
+            }
+            else
+            {
+                // 去掉端口：localhost:8081 -> localhost
+                int colon = h.LastIndexOf(':');
+                if (colon > 0 && h.IndexOf(':') == colon) h = h.Substring(0, colon);
+            }
+            if (h == "localhost" || h == "127.0.0.1" || h == "[::1]" || h == "::1") return true;
+            if (h.StartsWith("127.", StringComparison.Ordinal)) return true;
+            return false;
         }
 
         /* ---------------------------------------------------------
