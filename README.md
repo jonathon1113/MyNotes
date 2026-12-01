@@ -347,7 +347,23 @@ powershell -ExecutionPolicy Bypass -File tools\convert-datajs.ps1 ^
 
 **点「停止 / 重启」提示「请求来源不合法」**
 旧版本在端口为 **80 / 443**（http/https 默认端口）时会误判来源，升级到 **1.7.1** 即可。
-旧版本临时停服：任务管理器结束 `MyNotes*.exe` 进程，或用 `--console` 启动后按 `Q`。
+旧版本临时停服（命令行直接停，不用点按钮）：
+
+```powershell
+Invoke-RestMethod http://127.0.0.1/api/control -Method Post `
+    -ContentType 'application/json' -Body '{"action":"stop"}'
+```
+
+（把 `stop` 换成 `restart` 就是重启；命令行的请求不带 `Origin` 头，所以任何版本都能用。）
+
+找不到进程名时，用端口反查：
+
+```powershell
+Get-NetTCPConnection -State Listen -LocalPort 80 |
+    ForEach-Object { Get-Process -Id $_.OwningProcess | Select-Object Id, ProcessName, Path }
+```
+
+或者任务管理器「详细信息」页按 PID 找；用 `--console` 启动的，直接在窗口按 `Q`。
 
 **保存报「局域网只读模式」**
 当前是 `--readonly`，且你是用局域网 IP 访问的。改用 `http://127.0.0.1:端口/` 打开即可编辑。
